@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg.lapack import dpotrf, dpotrs
 
 from ._validation import FloatArray, scalar
 from .wfmm_model import _finite_real, _strata
@@ -156,6 +156,10 @@ def wfmm_mom_initialization(
     omitted = np.zeros((h, k), dtype=bool)
     floored = np.zeros_like(variance, dtype=bool)
     change = signed = float("inf")
+    components_flat = np.ascontiguousarray(
+        np.asarray(components, dtype=np.float64).reshape(h + c, n * n)
+    )
+    diagonal_only = h == 0
     for iteration in range(1, maximum + 1):
         residual = y - qx @ beta_q
         moments = np.array([np.einsum("ij,ij->j", residual, p @ residual) for p in projectors])
@@ -171,14 +175,28 @@ def wfmm_mom_initialization(
             omitted = effective[:h] <= threshold
             effective[:h][omitted] = 0.0
         for column in range(k):
-            covariance = sum(
-                v * component for v, component in zip(effective[:, column], components, strict=True)
-            )
-            if not np.all(np.isfinite(covariance)) or np.linalg.cond(covariance) > 1e12:
-                raise ArithmeticError("MOM covariance is nonfinite or ill conditioned")
-            factor = cho_factor(covariance, lower=True, check_finite=False)
-            inv_x = cho_solve(factor, qx, check_finite=False)
-            inv_y = cho_solve(factor, y[:, column], check_finite=False)
+            if diagonal_only:
+                diag_cov = effective[:, column][sg]
+                if (
+                    not np.all(np.isfinite(diag_cov))
+                    or np.any(diag_cov <= 0.0)
+                    or float(np.max(diag_cov) / np.min(diag_cov)) > 1e12
+                ):
+                    raise ArithmeticError("MOM covariance is nonfinite or ill conditioned")
+                inv_diag = 1.0 / diag_cov
+                inv_x = qx * inv_diag[:, None]
+                inv_y = y[:, column] * inv_diag
+            else:
+                covariance = (effective[:, column] @ components_flat).reshape(n, n)
+                if not np.all(np.isfinite(covariance)) or np.linalg.cond(covariance) > 1e12:
+                    raise ArithmeticError("MOM covariance is nonfinite or ill conditioned")
+                factor, info = dpotrf(covariance, lower=1, clean=0, overwrite_a=0)
+                if info != 0:
+                    raise ArithmeticError("MOM covariance is nonfinite or ill conditioned")
+                inv_x, info_x = dpotrs(factor, qx, lower=1, overwrite_b=0)
+                inv_y, info_y = dpotrs(factor, y[:, column], lower=1, overwrite_b=0)
+                if info_x != 0 or info_y != 0:
+                    raise ArithmeticError("MOM covariance is nonfinite or ill conditioned")
             information = qx.T @ inv_x
             if np.linalg.cond(information) > 1e12:
                 raise ArithmeticError("MOM GLS information is ill conditioned")

@@ -18,13 +18,15 @@ _FAMILIES = {
     "log_odds_rate",
 }
 _SMALL_LOG_PRODUCT = -36.0
+_NEG_LOG_2 = -float(np.log(2.0))
+_PRECISION_EPS32 = 32.0 * float(np.finfo(float).eps)
 
 
 def _log1mexp(value: float) -> float:
     """Log(1-exp(value)) for value <= 0, retaining close differences."""
     if value == 0.0:
         return -np.inf
-    if value < -np.log(2.0):
+    if value < _NEG_LOG_2:
         return float(np.log1p(-np.exp(value)))
     return float(np.log(-np.expm1(value)))
 
@@ -36,10 +38,44 @@ def _log_difference(larger: float, smaller: float) -> float | None:
     if larger == smaller:
         return None
     gap = larger - smaller
-    precision_floor = 32.0 * np.finfo(float).eps * max(1.0, abs(larger), abs(smaller))
+    precision_floor = _PRECISION_EPS32 * max(1.0, abs(larger), abs(smaller))
     if gap <= precision_floor:
         return None
     return larger + _log1mexp(smaller - larger)
+
+
+def _log_difference_vec(larger: np.ndarray, smaller: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized log(exp(larger) - exp(smaller)) with validity mask."""
+    n = larger.size
+    valid = np.zeros(n, dtype=bool)
+    out = np.empty(n, dtype=np.float64)
+    gt = larger > smaller
+    if not np.any(gt):
+        return out, valid
+    neg_inf_small = gt & np.isneginf(smaller)
+    if np.any(neg_inf_small):
+        out[neg_inf_small] = larger[neg_inf_small]
+        valid[neg_inf_small] = True
+    finite_pair = gt & (~neg_inf_small)
+    if np.any(finite_pair):
+        lg = larger[finite_pair]
+        sm = smaller[finite_pair]
+        gap = lg - sm
+        floor = _PRECISION_EPS32 * np.maximum(1.0, np.maximum(np.abs(lg), np.abs(sm)))
+        ok = gap > floor
+        if np.any(ok):
+            idx = np.flatnonzero(finite_pair)[ok]
+            diff = sm[ok] - lg[ok]
+            l1m = np.empty_like(diff)
+            small_d = diff < _NEG_LOG_2
+            if np.any(small_d):
+                l1m[small_d] = np.log1p(-np.exp(diff[small_d]))
+            big_d = ~small_d
+            if np.any(big_d):
+                l1m[big_d] = np.log(-np.expm1(diff[big_d]))
+            out[idx] = lg[ok] + l1m
+            valid[idx] = True
+    return out, valid
 
 
 def _log_exp_minus_one_neg(log_x: np.ndarray) -> np.ndarray:
@@ -152,6 +188,70 @@ def _family_log_tails(
     raise AssertionError("family checked by caller")
 
 
+def _rounded_tte_log_probabilities_unchecked(
+    lower: np.ndarray,
+    upper: np.ndarray,
+    params: np.ndarray,
+    family: str,
+    *,
+    work_counter: list[int] | None = None,
+    work_limit: int = 0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Core rounded-TTE log interval probability calculation for pre-validated arrays."""
+    lower_cdf, lower_sf = _family_log_tails(
+        lower,
+        params,
+        family,
+        work_counter=work_counter,
+        work_limit=work_limit,
+    )
+    upper_cdf, upper_sf = _family_log_tails(
+        upper,
+        params,
+        family,
+        work_counter=work_counter,
+        work_limit=work_limit,
+    )
+    for tails in (lower_cdf, lower_sf, upper_cdf, upper_sf):
+        if np.any(np.isnan(tails)) or np.any(tails > 0):
+            raise ArithmeticError("distribution log-tail evaluation became invalid")
+    cdf_mass, cdf_ok = _log_difference_vec(upper_cdf, lower_cdf)
+    sf_mass, sf_ok = _log_difference_vec(lower_sf, upper_sf)
+    both = cdf_ok & sf_ok
+    only_cdf = cdf_ok & (~sf_ok)
+    only_sf = sf_ok & (~cdf_ok)
+    neither = ~(cdf_ok | sf_ok)
+    mass = np.empty_like(lower)
+    if np.any(both):
+        cdf_gap = upper_cdf[both] - lower_cdf[both]
+        sf_gap = lower_sf[both] - upper_sf[both]
+        mass[both] = np.where(cdf_gap >= sf_gap, cdf_mass[both], sf_mass[both])
+    if np.any(only_cdf):
+        mass[only_cdf] = cdf_mass[only_cdf]
+    if np.any(only_sf):
+        mass[only_sf] = sf_mass[only_sf]
+    if np.any(neither):
+        for idx_val in np.flatnonzero(neither):
+            idx = int(idx_val)
+            endpoint_logs = (
+                float(lower_cdf[idx]),
+                float(upper_cdf[idx]),
+                float(lower_sf[idx]),
+                float(upper_sf[idx]),
+            )
+            unrepresentable_tail = all(
+                np.isneginf(endpoint_log) or endpoint_log == 0.0 for endpoint_log in endpoint_logs
+            )
+            if not unrepresentable_tail:
+                raise ArithmeticError(
+                    "positive interval probability is unresolved in both log-CDF tails"
+                )
+            mass[idx] = -np.inf
+    if np.any(np.isnan(mass)) or np.any(mass > 0.0):
+        raise ArithmeticError("interval log probability is not finite and nonpositive")
+    return mass, lower_cdf, upper_cdf
+
+
 def rounded_tte_log_probabilities(
     relative_lower: ArrayLike,
     relative_upper: ArrayLike,
@@ -215,48 +315,11 @@ def rounded_tte_log_probabilities(
     if isinstance(work_limit, bool) or not isinstance(work_limit, int) or work_limit < 0:
         raise ValueError("work_limit must be a nonnegative integer")
 
-    lower_cdf, lower_sf = _family_log_tails(
+    return _rounded_tte_log_probabilities_unchecked(
         lower,
-        params,
-        family,
-        work_counter=work_counter,
-        work_limit=work_limit,
-    )
-    upper_cdf, upper_sf = _family_log_tails(
         upper,
         params,
         family,
         work_counter=work_counter,
         work_limit=work_limit,
     )
-    for tails in (lower_cdf, lower_sf, upper_cdf, upper_sf):
-        if np.any(np.isnan(tails)) or np.any(tails > 0):
-            raise ArithmeticError("distribution log-tail evaluation became invalid")
-    mass = np.empty_like(lower)
-    for index in range(lower.size):
-        log_cdf_lo, log_cdf_hi = float(lower_cdf[index]), float(upper_cdf[index])
-        log_sf_lo, log_sf_hi = float(lower_sf[index]), float(upper_sf[index])
-        cdf_mass = _log_difference(log_cdf_hi, log_cdf_lo) if log_cdf_hi > log_cdf_lo else None
-        sf_mass = _log_difference(log_sf_lo, log_sf_hi) if log_sf_lo > log_sf_hi else None
-        if cdf_mass is not None and sf_mass is not None:
-            cdf_gap = log_cdf_hi - log_cdf_lo
-            sf_gap = log_sf_lo - log_sf_hi
-            value = cdf_mass if cdf_gap >= sf_gap else sf_mass
-        elif cdf_mass is not None:
-            value = cdf_mass
-        elif sf_mass is not None:
-            value = sf_mass
-        else:
-            endpoint_logs = (log_cdf_lo, log_cdf_hi, log_sf_lo, log_sf_hi)
-            unrepresentable_tail = all(
-                np.isneginf(endpoint_log) or endpoint_log == 0.0 for endpoint_log in endpoint_logs
-            )
-            if not unrepresentable_tail:
-                raise ArithmeticError(
-                    "positive interval probability is unresolved in both log-CDF tails"
-                )
-            value = -np.inf
-        if np.isnan(value) or value > 0:
-            raise ArithmeticError("interval log probability is not finite and nonpositive")
-        mass[index] = value
-    return mass, lower_cdf, upper_cdf

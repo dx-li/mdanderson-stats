@@ -117,6 +117,38 @@ def _pava(values: FloatArray, weights: FloatArray) -> FloatArray:
     return np.repeat(np.asarray(block_values), block_sizes)
 
 
+def _pava_list(values: list[float], weights: list[float], n: int) -> list[float]:
+    """Fast pure-Python weighted increasing PAVA returning a list of length n."""
+    monotone = True
+    for k in range(n - 1):
+        if values[k] > values[k + 1]:
+            monotone = False
+            break
+    if monotone:
+        return values
+    bv = [values[0]]
+    bw = [weights[0]]
+    bs = [1]
+    for k in range(1, n):
+        bv.append(values[k])
+        bw.append(weights[k])
+        bs.append(1)
+        while len(bv) >= 2 and bv[-2] > bv[-1]:
+            w1 = bw[-2]
+            w2 = bw[-1]
+            ws = w1 + w2
+            bv[-2] = (bv[-2] * w1 + bv[-1] * w2) / ws
+            bw[-2] = ws
+            bs[-2] += bs[-1]
+            bv.pop()
+            bw.pop()
+            bs.pop()
+    out: list[float] = []
+    for val, sz in zip(bv, bs, strict=True):
+        out.extend([val] * sz)
+    return out
+
+
 def _biviso(values: FloatArray, weights: FloatArray) -> FloatArray:
     """Weighted bivariate isotonic regression for increasing rows and columns.
 
@@ -126,36 +158,82 @@ def _biviso(values: FloatArray, weights: FloatArray) -> FloatArray:
     without them is not, in general, the weighted least-squares solution.
     """
 
-    result = np.asarray(values, dtype=float).copy()
+    result = np.asarray(values, dtype=float)
     weight = np.asarray(weights, dtype=float)
     if result.shape != weight.shape or np.any(weight <= 0):
         raise ValueError(
             "bivariate isotonic values and weights must have matching positive entries"
         )
-    row_correction = np.zeros_like(result)
-    column_correction = np.zeros_like(result)
+    rows, cols = result.shape
+    size = rows * cols
+    res: list[float] = result.ravel().tolist()
+    wt: list[float] = weight.ravel().tolist()
+    rc = [0.0] * size
+    cc = [0.0] * size
+    row_wt = [wt[i * cols : (i + 1) * cols] for i in range(rows)]
+    col_wt = [[wt[i * cols + j] for i in range(rows)] for j in range(cols)]
     # AS 206 uses sqrt(machine epsilon); the tighter tolerance improves the
     # reproducibility of the final dose tie comparisons in Python.
     tolerance = 2e-12
+    row_buf = [0.0] * cols
+    col_buf = [0.0] * rows
     for _ in range(50_000):
-        previous = result.copy()
-        for i in range(result.shape[0]):
-            before = result[i] - row_correction[i]
-            ordered = _pava(before, weight[i])
-            row_correction[i] = ordered - before
-            result[i] = ordered
-        for j in range(result.shape[1]):
-            before = result[:, j] - column_correction[:, j]
-            ordered = _pava(before, weight[:, j])
-            column_correction[:, j] = ordered - before
-            result[:, j] = ordered
-        row_violation = np.max(result[:, :-1] - result[:, 1:])
-        column_violation = np.max(result[:-1, :] - result[1:, :])
-        if (
-            np.max(np.abs(result - previous)) <= tolerance
-            and max(row_violation, column_violation) <= tolerance
-        ):
-            return result
+        prev = res.copy()
+        for i in range(rows):
+            base = i * cols
+            for j in range(cols):
+                idx = base + j
+                row_buf[j] = res[idx] - rc[idx]
+            ordered = _pava_list(row_buf, row_wt[i], cols)
+            if ordered is row_buf:
+                for j in range(cols):
+                    idx = base + j
+                    rc[idx] = 0.0
+                    res[idx] = row_buf[j]
+            else:
+                for j in range(cols):
+                    idx = base + j
+                    oj = ordered[j]
+                    rc[idx] = oj - row_buf[j]
+                    res[idx] = oj
+        for j in range(cols):
+            for i in range(rows):
+                idx = i * cols + j
+                col_buf[i] = res[idx] - cc[idx]
+            ordered = _pava_list(col_buf, col_wt[j], rows)
+            if ordered is col_buf:
+                for i in range(rows):
+                    idx = i * cols + j
+                    cc[idx] = 0.0
+                    res[idx] = col_buf[i]
+            else:
+                for i in range(rows):
+                    idx = i * cols + j
+                    oi = ordered[i]
+                    cc[idx] = oi - col_buf[i]
+                    res[idx] = oi
+        max_diff = 0.0
+        for idx in range(size):
+            diff = abs(res[idx] - prev[idx])
+            if diff > max_diff:
+                max_diff = diff
+        if max_diff <= tolerance:
+            viol = 0.0
+            for i in range(rows):
+                base = i * cols
+                for j in range(cols - 1):
+                    d = res[base + j] - res[base + j + 1]
+                    if d > viol:
+                        viol = d
+            for i in range(rows - 1):
+                base = i * cols
+                next_base = base + cols
+                for j in range(cols):
+                    d = res[base + j] - res[next_base + j]
+                    if d > viol:
+                        viol = d
+            if viol <= tolerance:
+                return np.array(res, dtype=float).reshape(rows, cols)
     raise ArithmeticError("bivariate isotonic regression did not converge")
 
 
@@ -180,6 +258,12 @@ class KeyboardCombDesign:
     intervals: FloatArray = field(init=False, repr=False)
     target_key: int = field(init=False)
     _cutoff_cache: dict[int, tuple[int, int, int]] = field(init=False, repr=False, compare=False)
+    _overdose_cache: dict[int, FloatArray] = field(init=False, repr=False, compare=False)
+    _report_overdose_cache: dict[int, FloatArray] = field(init=False, repr=False, compare=False)
+    _neighbor_score_cache: dict[tuple[int, int], float] = field(
+        init=False, repr=False, compare=False
+    )
+    _paper_mass_cache: dict[tuple[int, int], float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         target = scalar(self.target, "target")
@@ -232,6 +316,10 @@ class KeyboardCombDesign:
         object.__setattr__(self, "intervals", _owned(np.column_stack((edges[:-1], edges[1:]))))
         object.__setattr__(self, "target_key", target_key)
         object.__setattr__(self, "_cutoff_cache", {})
+        object.__setattr__(self, "_overdose_cache", {})
+        object.__setattr__(self, "_report_overdose_cache", {})
+        object.__setattr__(self, "_neighbor_score_cache", {})
+        object.__setattr__(self, "_paper_mass_cache", {})
 
     @property
     def keys(self) -> FloatArray:
@@ -305,6 +393,25 @@ class KeyboardCombDesign:
             _owned(n), _owned(e), _owned(d), _owned(elim), _owned(stop)
         )
 
+    def _overdose_lookup(self, n: FloatArray, y: FloatArray, *, prior: float = 1.0) -> FloatArray:
+        cache = self._overdose_cache if prior == 1.0 else self._report_overdose_cache
+        n_int = n.astype(np.int64)
+        y_int = y.astype(np.int64)
+        out = np.empty(n.shape, dtype=np.float64)
+        flat_n = n_int.ravel()
+        flat_y = y_int.ravel()
+        flat_out = out.ravel()
+        target = self.target
+        for idx in range(flat_n.size):
+            ni = int(flat_n[idx])
+            row = cache.get(ni)
+            if row is None:
+                ys = np.arange(ni + 1, dtype=np.float64)
+                row = np.asarray(betaincc(ys + prior, ni - ys + prior, target), dtype=np.float64)
+                cache[ni] = row
+            flat_out[idx] = row[int(flat_y[idx])]
+        return out
+
     def _elimination_state(
         self,
         n: FloatArray,
@@ -314,7 +421,7 @@ class KeyboardCombDesign:
         closure: str = "rectangle",
         extra_safe_stop: bool = True,
     ) -> tuple[BoolMatrix, FloatArray]:
-        posterior = betaincc(y + 1, n - y + 1, self.target)
+        posterior = self._overdose_lookup(n, y, prior=1.0)
         state = np.zeros(n.shape, dtype=bool)
         if eliminated is not None:
             prior = np.asarray(eliminated)
@@ -350,20 +457,27 @@ class KeyboardCombDesign:
         self, n: FloatArray, y: FloatArray, candidates: list[tuple[int, int]], state: BoolMatrix
     ) -> list[tuple[float, tuple[int, int]]]:
         values: list[tuple[float, tuple[int, int]]] = []
+        cache = self._neighbor_score_cache
+        lo = self.target - self.margin_left
+        hi = self.target + self.margin_right
         for i, j in candidates:
             if state[i, j]:
                 continue
-            a, b = y[i, j] + 0.5, n[i, j] - y[i, j] + 0.5
-            cdf_hi = betainc(a, b, self.target + self.margin_right)
-            score = float(
-                cdf_hi - betainc(a, b, self.target - self.margin_left)
-                if cdf_hi <= 0.5
-                else betaincc(a, b, self.target - self.margin_left)
-                - betaincc(a, b, self.target + self.margin_right)
-            )
+            nij, yij = int(n[i, j]), int(y[i, j])
+            key = (nij, yij)
+            score = cache.get(key)
+            if score is None:
+                a, b = yij + 0.5, nij - yij + 0.5
+                cdf_hi = betainc(a, b, hi)
+                score = float(
+                    cdf_hi - betainc(a, b, lo)
+                    if cdf_hi <= 0.5
+                    else betaincc(a, b, lo) - betaincc(a, b, hi)
+                )
+                cache[key] = score
             # The R implementation adds nn * .0005 before comparing; this
             # deterministic equivalent retains its preference for informative cells.
-            values.append((score + n[i, j] * 0.0005, (i, j)))
+            values.append((score + nij * 0.0005, (i, j)))
         return values
 
     def _paper_neighbor_masses(
@@ -376,22 +490,29 @@ class KeyboardCombDesign:
         """Return safe neighbors and Beta(1,1)-prior posterior target-key masses."""
         lower = self.target - self.margin_left
         upper = self.target + self.margin_right
+        cache = self._paper_mass_cache
         doses: list[DoseCombination] = []
         masses: list[float] = []
         for i, j in candidates:
             if state[i, j]:
                 continue
-            a, b = y[i, j] + 1.0, n[i, j] - y[i, j] + 1.0
-            cdf_upper = float(betainc(a, b, upper))
-            cdf_lower = float(betainc(a, b, lower))
-            if cdf_upper <= 0.5:
-                mass = cdf_upper - cdf_lower
-            else:
-                mass = float(betaincc(a, b, lower) - betaincc(a, b, upper))
-            if not np.isfinite(mass):
-                raise ArithmeticError("paper Keyboard neighbor posterior mass is not finite")
+            nij, yij = int(n[i, j]), int(y[i, j])
+            key = (nij, yij)
+            mass = cache.get(key)
+            if mass is None:
+                a, b = yij + 1.0, nij - yij + 1.0
+                cdf_upper = float(betainc(a, b, upper))
+                cdf_lower = float(betainc(a, b, lower))
+                if cdf_upper <= 0.5:
+                    mass = cdf_upper - cdf_lower
+                else:
+                    mass = float(betaincc(a, b, lower) - betaincc(a, b, upper))
+                if not np.isfinite(mass):
+                    raise ArithmeticError("paper Keyboard neighbor posterior mass is not finite")
+                mass = max(0.0, mass)
+                cache[key] = mass
             doses.append((i + 1, j + 1))
-            masses.append(max(0.0, mass))
+            masses.append(mass)
         return tuple(doses), np.asarray(masses, dtype=np.float64)
 
     @staticmethod
@@ -546,7 +667,7 @@ class KeyboardCombDesign:
             )
         values = (y + 0.05) / (n + 0.1)
         fitted = _biviso(values, n + 0.1)
-        report = betaincc(y + 0.05, n - y + 0.05, self.target)
+        report = self._overdose_lookup(n, y, prior=0.05)
         report[state] = np.nan
         output = fitted.copy()
         output[n == 0] = np.nan

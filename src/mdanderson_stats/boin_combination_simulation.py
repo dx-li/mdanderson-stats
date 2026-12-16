@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from ._validation import FloatArray, count, finite
 from .boin import _owned
 from .boin_combination import BOINCombDesign
+from .keyboard_combination import _biviso
 
 Pair = tuple[int, int]
 
@@ -142,6 +143,16 @@ def simulate_boin_combination(
                     dose = (dose[0] + 1, dose[1])
             current[trial_index] = dose
     active = np.ones(repetitions, dtype=bool)
+    max_n = ncohort * size + extra_staircase
+    _, escalate_max, deescalate_min, eliminate_min, lowest_stop_min = design._base._boundary_arrays(
+        max(1, max_n)
+    )
+    rows_n, cols_n = shape
+    early_stop = design.early_stop_patients
+    extra_safe = design.extra_safe
+    interval_prob = design._cached_interval_probability
+    use_fast = type(design) is BOINCombDesign
+
     for cohort_index in range(ncohort):
         rows = np.flatnonzero(active)
         if rows.size == 0:
@@ -162,22 +173,106 @@ def simulate_boin_combination(
             i, j = current_pair[0] - 1, current_pair[1] - 1
             current_n = int(patients[trial_index, i, j])
             current_y = int(toxicities[trial_index, i, j])
-            if design.early_stop_patients is not None and current_n >= design.early_stop_patients:
+            if use_fast:
+                state = eliminated[trial_index]
+                idx_n = current_n - 1
+                if current_n >= 3:
+                    if current_y >= int(eliminate_min[idx_n]):
+                        state[i:, j:] = True
+                    if (
+                        extra_safe
+                        and i == 0
+                        and j == 0
+                        and current_y >= int(lowest_stop_min[idx_n])
+                    ):
+                        state[:, :] = True
+                if state[0, 0]:
+                    reasons[trial_index] = "stop_safety"
+                    active[trial_index] = False
+                    continue
+                if early_stop is not None and current_n >= early_stop:
+                    at_top = i == rows_n - 1 and j == cols_n - 1
+                    blocked_up = i == rows_n - 1 or bool(state[i + 1, j])
+                    blocked_right = j == cols_n - 1 or bool(state[i, j + 1])
+                    converged = (
+                        current_y > int(escalate_max[idx_n])
+                        or at_top
+                        or (i == rows_n - 1 and blocked_right)
+                        or (j == cols_n - 1 and blocked_up)
+                        or (i < rows_n - 1 and j < cols_n - 1 and blocked_up and blocked_right)
+                    ) and (current_y < int(deescalate_min[idx_n]) or (i == 0 and j == 0))
+                    if converged:
+                        reasons[trial_index] = "stop_precision"
+                        active[trial_index] = False
+                        continue
+                p_mat = patients[trial_index]
+                y_mat = toxicities[trial_index]
+                if current_y <= int(escalate_max[idx_n]):
+                    candidates: list[tuple[float, tuple[int, int]]] = []
+                    if i + 1 < rows_n and not state[i + 1, j]:
+                        nab = int(p_mat[i + 1, j])
+                        candidates.append(
+                            (interval_prob(nab, int(y_mat[i + 1, j])) + nab * 0.0005, (i + 1, j))
+                        )
+                    if j + 1 < cols_n and not state[i, j + 1]:
+                        nab = int(p_mat[i, j + 1])
+                        candidates.append(
+                            (interval_prob(nab, int(y_mat[i, j + 1])) + nab * 0.0005, (i, j + 1))
+                        )
+                elif current_y >= int(deescalate_min[idx_n]):
+                    candidates = []
+                    if i > 0 and not state[i - 1, j]:
+                        nab = int(p_mat[i - 1, j])
+                        candidates.append(
+                            (interval_prob(nab, int(y_mat[i - 1, j])) + nab * 0.0005, (i - 1, j))
+                        )
+                    if j > 0 and not state[i, j - 1]:
+                        nab = int(p_mat[i, j - 1])
+                        candidates.append(
+                            (interval_prob(nab, int(y_mat[i, j - 1])) + nab * 0.0005, (i, j - 1))
+                        )
+                else:
+                    if state[i, j]:
+                        reasons[trial_index] = "stop_safety"
+                        active[trial_index] = False
+                    continue
+                if not candidates:
+                    if state[i, j]:
+                        reasons[trial_index] = "stop_safety"
+                        active[trial_index] = False
+                    continue
+                if len(candidates) == 1:
+                    generator.integers(1)
+                    chosen = candidates[0][1]
+                else:
+                    s0, c0 = candidates[0]
+                    s1, c1 = candidates[1]
+                    if s0 > s1:
+                        generator.integers(1)
+                        chosen = c0
+                    elif s1 > s0:
+                        generator.integers(1)
+                        chosen = c1
+                    else:
+                        chosen = c0 if int(generator.integers(2)) == 0 else c1
+                current[trial_index] = (chosen[0] + 1, chosen[1] + 1)
+                continue
+            if early_stop is not None and current_n >= early_stop:
                 state, _ = design._state(
                     patients[trial_index], toxicities[trial_index], eliminated[trial_index]
                 )
                 if not state[0, 0]:
                     boundary = design.boundary_table(current_n)
                     index = current_n - 1
-                    at_top = i == shape[0] - 1 and j == shape[1] - 1
-                    blocked_up = i == shape[0] - 1 or state[i + 1, j]
-                    blocked_right = j == shape[1] - 1 or state[i, j + 1]
+                    at_top = i == rows_n - 1 and j == cols_n - 1
+                    blocked_up = i == rows_n - 1 or state[i + 1, j]
+                    blocked_right = j == cols_n - 1 or state[i, j + 1]
                     converged = (
                         current_y > boundary.escalate_max[index]
                         or at_top
-                        or (i == shape[0] - 1 and blocked_right)
-                        or (j == shape[1] - 1 and blocked_up)
-                        or (i < shape[0] - 1 and j < shape[1] - 1 and blocked_up and blocked_right)
+                        or (i == rows_n - 1 and blocked_right)
+                        or (j == cols_n - 1 and blocked_up)
+                        or (i < rows_n - 1 and j < cols_n - 1 and blocked_up and blocked_right)
                     ) and (current_y < boundary.deescalate_min[index] or (i == 0 and j == 0))
                     if converged:
                         reasons[trial_index] = "stop_precision"
@@ -198,7 +293,36 @@ def simulate_boin_combination(
             else:
                 current[trial_index] = decision.next_dose
             eliminated[trial_index] = decision.eliminated
+
+    tie_offset = 1e-5 * (np.indices(shape).sum(0) + 2)
+    target_val = design.target
     for final_index in range(repetitions):
+        if use_fast:
+            n_mat = patients[final_index]
+            y_mat = toxicities[final_index]
+            state_f = eliminated[final_index].copy()
+            for r in range(rows_n):
+                for c in range(cols_n):
+                    nrc = int(n_mat[r, c])
+                    if nrc >= 3 and int(y_mat[r, c]) >= int(eliminate_min[nrc - 1]):
+                        state_f[r:, c] = True
+                        state_f[r, c:] = True
+                        break
+            n00 = int(n_mat[0, 0])
+            if extra_safe and n00 >= 3 and int(y_mat[0, 0]) >= int(lowest_stop_min[n00 - 1]):
+                state_f[:, :] = True
+            if state_f[0, 0]:
+                continue
+            admissible = (n_mat > 0) & ~state_f
+            if not np.any(admissible):
+                continue
+            n_float = n_mat.astype(np.float64)
+            fitted = _biviso((y_mat + 0.05) / (n_float + 0.1), n_float + 0.1)
+            ranked_fit = fitted + tie_offset
+            rank = np.where(admissible, np.abs(ranked_fit - target_val), np.inf)
+            col, row = np.unravel_index(np.argmin(rank.T), rank.T.shape)
+            selected[final_index] = (int(row + 1), int(col + 1))
+            continue
         result = design.select_mtd(
             patients[final_index],
             toxicities[final_index],

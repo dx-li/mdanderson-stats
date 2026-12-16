@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg.lapack import dpotrf, dpotrs, dtrtrs
 from scipy.optimize import brentq, minimize
 
 from ._validation import FloatArray, scalar
@@ -139,6 +139,10 @@ def fit_wfmm_conditional_variances(
     statuses, messages = [], []
     basis_scale = np.max(np.abs(matrices), axis=(1, 2))
     normalized_matrices = matrices / basis_scale[:, None, None]
+    flat_matrices = np.ascontiguousarray(normalized_matrices.reshape(h + c, n * n))
+    eye_n = np.eye(n, dtype=np.float64)
+    diagonal_only = h == 0
+    group_counts = np.bincount(sg, minlength=c).astype(np.float64) if diagonal_only else None
     for column in range(k):
         response_scale = max(float(np.max(np.abs(residual[:, column]))), np.sqrt(floor))
         response = residual[:, column] / response_scale
@@ -153,21 +157,64 @@ def fit_wfmm_conditional_variances(
         fixed = frozen[:, column]
         active = ~fixed
         count = 0
+        group_rss = (
+            np.bincount(sg, weights=response * response, minlength=c) if diagonal_only else None
+        )
+
+        def nll_only(t):
+            nonlocal count
+            count += 1
+            if count > evaluation_limit:
+                raise ArithmeticError("conditional covariance evaluation budget exhausted")
+            if diagonal_only:
+                assert group_counts is not None and group_rss is not None
+                if np.any(t <= 0.0):
+                    raise np.linalg.LinAlgError("conditional covariance is not positive definite")
+                value = 0.5 * float(np.dot(group_counts, np.log(t)) + np.sum(group_rss / t))
+            else:
+                covariance = (t @ flat_matrices).reshape(n, n)
+                factor, info = dpotrf(covariance, lower=1, clean=0, overwrite_a=0)
+                if info != 0:
+                    raise np.linalg.LinAlgError("conditional covariance is not positive definite")
+                whitened, info_tr = dtrtrs(
+                    factor, response, lower=1, trans=0, unitdiag=0, overwrite_b=0
+                )
+                if info_tr != 0:
+                    raise np.linalg.LinAlgError("conditional covariance solve failed")
+                value = 0.5 * (
+                    2.0 * float(np.log(np.diag(factor)).sum()) + float(np.dot(whitened, whitened))
+                )
+            if not np.isfinite(value):
+                raise ArithmeticError("conditional objective/gradient is nonfinite")
+            return value
 
         def objective(t):
             nonlocal count
             count += 1
             if count > evaluation_limit:
                 raise ArithmeticError("conditional covariance evaluation budget exhausted")
-            covariance = np.einsum("i,ijk->jk", t, normalized_matrices)
-            factor = cho_factor(covariance, lower=True, check_finite=False)
-            inv_r = cho_solve(factor, response, check_finite=False)
-            inverse = cho_solve(factor, np.eye(n), check_finite=False)
-            value = 0.5 * (2 * np.log(np.diag(factor[0])).sum() + response @ inv_r)
-            gradient = 0.5 * (
-                np.einsum("ij,kji->k", inverse, normalized_matrices)
-                - np.einsum("i,kij,j->k", inv_r, normalized_matrices, inv_r)
-            )
+            if diagonal_only:
+                assert group_counts is not None and group_rss is not None
+                if np.any(t <= 0.0):
+                    raise np.linalg.LinAlgError("conditional covariance is not positive definite")
+                inv_t = 1.0 / t
+                value = 0.5 * float(np.dot(group_counts, np.log(t)) + np.dot(group_rss, inv_t))
+                gradient = 0.5 * (group_counts * inv_t - group_rss * (inv_t * inv_t))
+            else:
+                covariance = (t @ flat_matrices).reshape(n, n)
+                factor, info = dpotrf(covariance, lower=1, clean=0, overwrite_a=0)
+                if info != 0:
+                    raise np.linalg.LinAlgError("conditional covariance is not positive definite")
+                inv_r, info_r = dpotrs(factor, response, lower=1, overwrite_b=0)
+                inverse, info_i = dpotrs(factor, eye_n, lower=1, overwrite_b=0)
+                if info_r != 0 or info_i != 0:
+                    raise np.linalg.LinAlgError("conditional covariance solve failed")
+                value = 0.5 * (
+                    2.0 * float(np.log(np.diag(factor)).sum()) + float(np.dot(response, inv_r))
+                )
+                gradient = 0.5 * (
+                    flat_matrices @ inverse.ravel() - (normalized_matrices @ inv_r) @ inv_r
+                )
             if not np.isfinite(value) or not np.all(np.isfinite(gradient)):
                 raise ArithmeticError("conditional objective/gradient is nonfinite")
             return float(value), gradient
@@ -197,10 +244,31 @@ def fit_wfmm_conditional_variances(
                         maxiter=iterations, maxfun=20 * iterations, ftol=1e-14, gtol=1e-8, maxls=30
                     ),
                 )
-                candidates.append(
-                    (float(fit.fun), expand(fit.x), bool(fit.success), str(fit.message))
+                cand_grad = np.asarray(fit.jac, dtype=np.float64)
+                cand_proj = cand_grad.copy()
+                cand_proj[(fit.x <= minimum[active] * (1 + 1e-7)) & (cand_grad > 0)] = 0
+                cand_pg = float(np.max(np.abs(cand_proj)))
+                # Tight ftol=1e-14 can trigger L-BFGS-B status=2 (ABNORMAL line
+                # search) when already at a float64 stationary point where
+                # O(|g|^2) objective decreases fall below float64 roundoff.
+                cand_ok = bool(fit.success) or (
+                    int(fit.status) == 2
+                    and int(fit.nit) < iterations
+                    and int(fit.nfev) < 20 * iterations
+                    and cand_pg <= 1e-6
                 )
-            _, fitted, optimizer_ok, message = min(candidates, key=lambda row: row[0])
+                candidates.append(
+                    (float(fit.fun), expand(fit.x), cand_pg, cand_ok, str(fit.message))
+                )
+            best_fun = min(row[0] for row in candidates)
+            tie_tol = 1e-9 * max(1.0, abs(best_fun))
+            feasible = [row for row in candidates if row[3] and row[0] <= best_fun + tie_tol]
+            if feasible:
+                _, fitted, _, optimizer_ok, message = min(
+                    feasible, key=lambda row: (row[0], row[2])
+                )
+            else:
+                _, fitted, _, optimizer_ok, message = min(candidates, key=lambda row: row[0])
         else:
             fitted = start.copy()
             optimizer_ok = True
@@ -211,7 +279,10 @@ def fit_wfmm_conditional_variances(
         projected[fixed] = 0
         pg = float(np.max(np.abs(projected)))
         at_upper = np.any(fitted[active] >= maximum[active] * (1 - 1e-7))
-        condition = float(np.linalg.cond(np.einsum("i,ijk->jk", fitted, normalized_matrices)))
+        if diagonal_only:
+            condition = float(np.max(fitted) / np.min(fitted))
+        else:
+            condition = float(np.linalg.cond((fitted @ flat_matrices).reshape(n, n)))
         conditions[column] = condition
         good = optimizer_ok and pg <= 1e-5 and not at_upper and condition <= 1e12
         variance[:, column] = fitted * units
@@ -231,7 +302,7 @@ def fit_wfmm_conditional_variances(
                 def root(t):
                     point = fitted.copy()
                     point[group] = t
-                    return objective(point)[0] - value - 1
+                    return nll_only(point) - value - 1
 
                 mid = fitted[group]
                 high = max(mid * 2, minimum[group] * 2, 1e-8)

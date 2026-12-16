@@ -19,13 +19,13 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
-from math import exp, log, sqrt
+from math import exp, expm1, isfinite, log, sqrt
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.special import gammaln, logsumexp
+from scipy.special import gammaln
 from scipy.stats import norm
 
 from ._cdflib import _freeze
@@ -35,7 +35,6 @@ from .bmacrm import (
     _MAX_DOSES,
     _MAX_MODELS,
     BMACRMPosterior,
-    _logistic_terms,
     _raw_numeric,
     _scalar_value,
     fit_bmacrm,
@@ -56,6 +55,11 @@ _SCHEMA_VERSION = "bmacrm-calibration-v1"
 
 _GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(40)
 _FAST_BASE_CUTS = (-20.0, -10.0, -4.0, 0.0, 4.0, 10.0, 20.0)
+_FAST_BASE_PTS = np.array(_FAST_BASE_CUTS, dtype=np.float64)
+_FAST_BASE_MIDS = 0.5 * (_FAST_BASE_PTS[:-1, None] + _FAST_BASE_PTS[1:, None])
+_FAST_BASE_HALFS = 0.5 * (_FAST_BASE_PTS[1:, None] - _FAST_BASE_PTS[:-1, None])
+_FAST_BASE_XS = (_FAST_BASE_MIDS + _FAST_BASE_HALFS * _GL_NODES[None, :]).ravel()
+_FAST_BASE_WS = (_FAST_BASE_HALFS * _GL_WEIGHTS[None, :]).ravel()
 
 
 def _freeze_int(values: NDArray[np.int64]) -> NDArray[np.int64]:
@@ -626,64 +630,108 @@ def _fast_model_summary(
     toxic = events > 0.0
     nontoxic = subjects > events
     n_non = subjects - events
+    has_toxic = bool(np.any(toxic))
+    has_nontoxic = bool(np.any(nontoxic))
+    events_toxic = events[toxic]
+    n_non_nontoxic = n_non[nontoxic]
+    tox_pairs = (
+        tuple(zip(log_neglog[toxic].tolist(), events_toxic.tolist(), strict=True))
+        if has_toxic
+        else ()
+    )
+    nt_pairs = (
+        tuple(zip(log_neglog[nontoxic].tolist(), n_non_nontoxic.tolist(), strict=True))
+        if has_nontoxic
+        else ()
+    )
     alpha = 0.0
     converged = False
     hess = -inv_var
     for _ in range(40):
-        t, _, r, curv = _logistic_terms(log_neglog + alpha)
-        slope = (
-            -(float(np.sum(events[toxic] * t[toxic])) if np.any(toxic) else 0.0)
-            + (float(np.sum(n_non[nontoxic] * r[nontoxic])) if np.any(nontoxic) else 0.0)
-            - alpha * inv_var
-        )
-        hess = (
-            -(float(np.sum(events[toxic] * t[toxic])) if np.any(toxic) else 0.0)
-            + (float(np.sum(n_non[nontoxic] * curv[nontoxic])) if np.any(nontoxic) else 0.0)
-            - inv_var
-        )
-        if not np.isfinite(slope) or not np.isfinite(hess) or hess >= 0.0:
+        tox_sum = 0.0
+        for lnl, ev_val in tox_pairs:
+            lt = lnl + alpha
+            if lt > 700.0:
+                tox_sum = float("inf")
+                break
+            tox_sum += ev_val * exp(lt)
+        nt_slope = 0.0
+        nt_hess = 0.0
+        for lnl, nn_val in nt_pairs:
+            lt = lnl + alpha
+            if lt <= 700.0:
+                t_val = exp(lt)
+                if t_val < 1e-5:
+                    r_val = 1.0 + t_val * (-0.5 + t_val / 12.0)
+                    c_val = t_val * (-0.5 + t_val / 6.0)
+                    nt_slope += nn_val * r_val
+                    nt_hess += nn_val * c_val
+                elif t_val < 50.0:
+                    r_val = t_val / expm1(t_val)
+                    nt_slope += nn_val * r_val
+                    nt_hess += nn_val * (r_val * (1.0 - t_val - r_val))
+        slope = -tox_sum + nt_slope - alpha * inv_var
+        hess = -tox_sum + nt_hess - inv_var
+        if not isfinite(slope) or not isfinite(hess) or hess >= 0.0:
             break
         step = -slope / hess
-        clamped = max(-5.0, min(5.0, step))
+        clamped = -5.0 if step < -5.0 else 5.0 if step > 5.0 else step
         alpha += clamped
         if abs(step) < 1e-11 and abs(slope) < 1e-10:
             converged = True
             break
 
-    if converged and np.isfinite(hess) and hess < 0.0:
+    if converged and isfinite(hess) and hess < 0.0:
         mode = alpha
         scale = 1.0 / sqrt(-hess)
-        if np.isfinite(scale) and scale > 0.0:
+        if isfinite(scale) and scale > 0.0:
             s_thr0 = (thr0 - mode) / scale
-            cuts = list(_FAST_BASE_CUTS)
             if _FAST_BASE_CUTS[0] < s_thr0 < _FAST_BASE_CUTS[-1]:
-                cuts.append(s_thr0)
-            pts = np.array(sorted(set(cuts)), dtype=float)
-            lefts = pts[:-1, None]
-            rights = pts[1:, None]
-            mids = 0.5 * (lefts + rights)
-            halfs = 0.5 * (rights - lefts)
-            xs = (mids + halfs * _GL_NODES[None, :]).ravel()
-            ws = (halfs * _GL_WEIGHTS[None, :]).ravel()
+                idx = int(np.searchsorted(_FAST_BASE_PTS, s_thr0))
+                if idx < _FAST_BASE_PTS.size and _FAST_BASE_PTS[idx] == s_thr0:
+                    xs, ws = _FAST_BASE_XS, _FAST_BASE_WS
+                else:
+                    pts = np.insert(_FAST_BASE_PTS, idx, s_thr0)
+                    lefts = pts[:-1, None]
+                    rights = pts[1:, None]
+                    mids = 0.5 * (lefts + rights)
+                    halfs = 0.5 * (rights - lefts)
+                    xs = (mids + halfs * _GL_NODES[None, :]).ravel()
+                    ws = (halfs * _GL_WEIGHTS[None, :]).ravel()
+            else:
+                xs, ws = _FAST_BASE_XS, _FAST_BASE_WS
             alphas = mode + scale * xs
             log_t = log_neglog[None, :] + alphas[:, None]
-            t_grid, log_fail, _, _ = _logistic_terms(log_t)
+            t_grid = np.exp(np.minimum(log_t, 700.0))
+            over = log_t > 700.0
+            if np.any(over):
+                t_grid[over] = np.inf
             ll = np.zeros(alphas.size, dtype=float)
-            if np.any(toxic):
+            if has_toxic:
                 with np.errstate(over="ignore", invalid="ignore"):
-                    ll -= t_grid[:, toxic] @ events[toxic]
-            if np.any(nontoxic):
-                ll += log_fail[:, nontoxic] @ n_non[nontoxic]
+                    ll -= t_grid[:, toxic] @ events_toxic
+            if has_nontoxic:
+                t_nt = t_grid[:, nontoxic]
+                lt_nt = log_t[:, nontoxic]
+                small_nt = t_nt < 1e-5
+                log_fail_nt = np.zeros_like(t_nt)
+                if np.any(small_nt):
+                    ts = t_nt[small_nt]
+                    log_fail_nt[small_nt] = lt_nt[small_nt] + np.log1p(ts * (-0.5 + ts / 6.0))
+                mid_nt = (~small_nt) & (~np.isinf(t_nt))
+                if np.any(mid_nt):
+                    log_fail_nt[mid_nt] = np.log(-np.expm1(-t_nt[mid_nt]))
+                ll += log_fail_nt @ n_non_nontoxic
             lp = ll - 0.5 * (alphas / prior_sd) ** 2 - log(prior_sd) - 0.5 * _LOG_2PI
             shift = float(np.max(lp))
             edge_weight = max(
                 exp(max(float(lp[0]) - shift, -745.0)),
                 exp(max(float(lp[-1]) - shift, -745.0)),
             )
-            if np.isfinite(shift) and edge_weight < 1e-12:
+            if isfinite(shift) and edge_weight < 1e-12:
                 weights = ws * np.exp(np.maximum(lp - shift, -745.0))
                 mass = float(np.sum(weights))
-                if np.isfinite(mass) and mass > 0.0:
+                if isfinite(mass) and mass > 0.0:
                     pi_vals = np.exp(-t_grid)
                     dose_mean = np.clip((weights @ pi_vals) / mass, 0.0, 1.0)
                     log_ev = shift + log(scale) + log(mass)
@@ -714,7 +762,8 @@ def _aggregate_weights(
 ) -> FloatArray:
     log_mass = log_relative_prior + log_evidence
     if aggregation == "bma":
-        weights = np.exp(log_mass - float(logsumexp(log_mass)))
+        m = float(np.max(log_mass))
+        weights = np.exp(log_mass - m)
         return weights / float(np.sum(weights))
     if aggregation == "bms":
         weights = np.zeros(log_mass.size, dtype=float)
@@ -727,7 +776,8 @@ def _aggregate_weights(
     else:
         included = log_mass - maximum > log(occam_threshold)
     selected = np.where(included, log_mass, -np.inf)
-    weights = np.exp(selected - float(logsumexp(selected)))
+    m = float(np.max(selected))
+    weights = np.exp(selected - m)
     return weights / float(np.sum(weights))
 
 

@@ -7,11 +7,12 @@ does not estimate those variance components or the inverse-gamma priors.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg.lapack import dpotrf, dpotrs
 
 from ._validation import FloatArray
 from .wfmm_model import (
@@ -23,7 +24,6 @@ from .wfmm_model import (
     WFMMPrior,
     _component_array,
     _finite_real,
-    _marginal_covariance,
     _strata,
 )
 
@@ -85,27 +85,35 @@ def _em_group(
         raise ArithmeticError("standardized WFMM estimates exceed the EM numeric range")
     converged = False
     iterations = 0
+    n_obs = float(z_squared.size)
+    buf = np.empty_like(z_squared)
     for iteration in range(1, max_iterations + 1):
         if u == 0.0:
-            posterior_inclusion = np.full(z.shape, pi, dtype=np.float64)
+            buf.fill(pi)
         elif pi <= 0.0:
-            posterior_inclusion = np.zeros(z.shape, dtype=np.float64)
+            buf.fill(0.0)
         elif pi >= 1.0:
-            posterior_inclusion = np.ones(z.shape, dtype=np.float64)
+            buf.fill(1.0)
         else:
-            logit_pi = np.log(pi) - np.log1p(-pi)
-            log_odds = logit_pi - 0.5 * np.log1p(u) + 0.5 * z_squared * (u / (1.0 + u))
-            posterior_inclusion = 1.0 / (1.0 + np.exp(-np.clip(log_odds, -745.0, 709.0)))
-        inclusion_sum = float(np.sum(posterior_inclusion))
+            offset = math.log(pi) - math.log1p(-pi) - 0.5 * math.log1p(u)
+            slope = 0.5 * (u / (1.0 + u))
+            np.multiply(z_squared, slope, out=buf)
+            buf += offset
+            np.clip(buf, -745.0, 709.0, out=buf)
+            np.negative(buf, out=buf)
+            np.exp(buf, out=buf)
+            buf += 1.0
+            np.reciprocal(buf, out=buf)
+        inclusion_sum = float(buf.sum())
         if inclusion_sum == 0.0:
             # Numerically equivalent to the all-spike boundary.
             pi, u = 0.0, 0.0
             converged = True
             iterations = iteration
             break
-        new_u = max(0.0, float(np.dot(posterior_inclusion, z_squared) / inclusion_sum - 1.0))
-        new_pi = float(np.mean(posterior_inclusion))
-        if not np.isfinite(new_u) or not np.isfinite(new_pi):
+        new_u = max(0.0, float(np.dot(buf, z_squared) / inclusion_sum - 1.0))
+        new_pi = inclusion_sum / n_obs
+        if not math.isfinite(new_u) or not math.isfinite(new_pi):
             raise ArithmeticError("WFMM shrinkage EM update is nonfinite")
         iterations = iteration
         if new_u == 0.0:
@@ -246,21 +254,48 @@ def calibrate_wfmm_shrinkage(
 
     estimates = np.empty((fixed_count, coefficient_count), dtype=np.float64)
     conditional_variances = np.empty_like(estimates)
-    for coefficient in range(coefficient_count):
-        covariance = _marginal_covariance(
-            z_design,
-            random_groups,
-            q,
-            residual_groups,
-            s,
-            coefficient,
+    has_random = random_group_count > 0
+    z_grams = (
+        np.array(
+            [
+                z_design[:, random_groups == group] @ z_design[:, random_groups == group].T
+                for group in range(random_group_count)
+            ],
+            dtype=np.float64,
         )
-        try:
-            factor = cho_factor(covariance, lower=True, check_finite=False)
-            inverse_d = cho_solve(factor, d[:, coefficient], check_finite=False)
-            inverse_x = cho_solve(factor, x, check_finite=False)
-        except np.linalg.LinAlgError as exc:
-            raise ArithmeticError("WFMM covariance or GLS information is singular") from exc
+        if has_random
+        else None
+    )
+    z_grams_flat = (
+        np.ascontiguousarray(z_grams.reshape(random_group_count, rows * rows))
+        if z_grams is not None
+        else None
+    )
+    diag_idx = np.arange(rows)
+    for coefficient in range(coefficient_count):
+        if not has_random:
+            diag_cov = s[residual_groups, coefficient]
+            if not np.all(np.isfinite(diag_cov)) or np.any(diag_cov <= 0.0):
+                raise ArithmeticError("WFMM covariance or GLS information is singular")
+            inv_diag = 1.0 / diag_cov
+            inverse_d = d[:, coefficient] * inv_diag
+            inverse_x = x * inv_diag[:, None]
+        else:
+            assert z_grams is not None and z_grams_flat is not None
+            if random_group_count == 1:
+                covariance = float(q[0, coefficient]) * z_grams[0]
+            else:
+                covariance = (q[:, coefficient] @ z_grams_flat).reshape(rows, rows)
+            covariance[diag_idx, diag_idx] += s[residual_groups, coefficient]
+            if not np.all(np.isfinite(covariance)):
+                raise ArithmeticError("marginal covariance is outside floating-point range")
+            factor, info = dpotrf(covariance, lower=1, clean=0, overwrite_a=0)
+            if info != 0:
+                raise ArithmeticError("WFMM covariance or GLS information is singular")
+            inverse_d, info_d = dpotrs(factor, d[:, coefficient], lower=1, overwrite_b=0)
+            inverse_x, info_x = dpotrs(factor, x, lower=1, overwrite_b=0)
+            if info_d != 0 or info_x != 0:
+                raise ArithmeticError("WFMM covariance or GLS information is singular")
         information = x.T @ inverse_x
         if not np.all(np.isfinite(information)):
             raise ArithmeticError("WFMM GLS information is nonfinite")
@@ -276,11 +311,13 @@ def calibrate_wfmm_shrinkage(
             or eigenvalues[-1] / eigenvalues[0] > _MAX_INFORMATION_CONDITION
         ):
             raise ArithmeticError("fixed-effect GLS information is numerically ill-conditioned")
-        try:
-            info_factor = cho_factor(information, lower=True, check_finite=False)
-            estimates[:, coefficient] = cho_solve(info_factor, x.T @ inverse_d, check_finite=False)
-        except np.linalg.LinAlgError as exc:
-            raise ArithmeticError("fixed-effect GLS design is not full rank") from exc
+        info_factor, info_status = dpotrf(information, lower=1, clean=0, overwrite_a=0)
+        if info_status != 0:
+            raise ArithmeticError("fixed-effect GLS design is not full rank")
+        beta_col, solve_status = dpotrs(info_factor, x.T @ inverse_d, lower=1, overwrite_b=0)
+        if solve_status != 0:
+            raise ArithmeticError("fixed-effect GLS design is not full rank")
+        estimates[:, coefficient] = beta_col
         conditional_variances[:, coefficient] = 1.0 / diagonal_information
     if not np.all(np.isfinite(estimates)) or not np.all(np.isfinite(conditional_variances)):
         raise ArithmeticError("WFMM GLS estimates or conditional variances are not representable")

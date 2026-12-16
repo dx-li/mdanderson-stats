@@ -49,6 +49,14 @@ class TITEBOIN12Decision:
     posterior: TITEBOIN12Posterior | None
 
 
+def _valid_trinary(arr: np.ndarray) -> bool:
+    if arr.dtype.kind in "iu":
+        return not bool(np.any((arr < -1) | (arr > 1)))
+    if arr.dtype.kind == "f":
+        return not bool(np.any(~np.isfinite(arr)) or np.any((arr != -1) & (arr != 0) & (arr != 1)))
+    return not bool(np.any(~np.isin(arr, (-1, 0, 1))))
+
+
 def _inputs(
     doses: ArrayLike,
     toxicity: ArrayLike,
@@ -75,9 +83,12 @@ def _inputs(
         raise ValueError("patient arrays must be matching one-dimensional arrays")
     if d.size > 1000:
         raise ValueError("at most 1000 patients are supported")
-    if np.any(~np.isfinite(d)) or np.any(d != np.floor(d)) or np.any((d < 1) | (d > k)):
+    if d.dtype.kind in "iu":
+        if np.any((d < 1) | (d > k)):
+            raise ValueError("doses must be integer values in [1,n_doses]")
+    elif np.any(~np.isfinite(d)) or np.any(d != np.floor(d)) or np.any((d < 1) | (d > k)):
         raise ValueError("doses must be integer values in [1,n_doses]")
-    if np.any(~np.isin(t, (-1, 0, 1))) or np.any(~np.isin(e, (-1, 0, 1))):
+    if not _valid_trinary(t) or not _valid_trinary(e):
         raise ValueError("endpoint outcomes must be -1, 0, or 1")
     tw = scalar(toxicity_window, "toxicity_window")
     ew = scalar(efficacy_window, "efficacy_window")
@@ -91,7 +102,16 @@ def _inputs(
             raise ValueError(f"pending {name} follow-up must be strictly below its window")
         if np.any((y == 0) & (f < window)):
             raise ValueError(f"completed non-event {name} follow-up must reach its window")
-    return d.astype(np.int64), t.astype(np.int64), e.astype(np.int64), tf, ef, tw, ew, k
+    return (
+        d if d.dtype == np.int64 else d.astype(np.int64),
+        t if t.dtype == np.int64 else t.astype(np.int64),
+        e if e.dtype == np.int64 else e.astype(np.int64),
+        tf,
+        ef,
+        tw,
+        ew,
+        k,
+    )
 
 
 def _endpoint(
@@ -160,6 +180,105 @@ def _boin12_transition(
     return action, best + 1
 
 
+def _posterior_from_endpoints(
+    design: BOIN12Design,
+    d: IntArray,
+    t: IntArray,
+    e: IntArray,
+    tf: FloatArray,
+    ef: FloatArray,
+    tw: float,
+    ew: float,
+    k: int,
+    ct: float,
+    ce: float,
+    nt: IntArray,
+    yt: IntArray,
+    pt: IntArray,
+    et: FloatArray,
+    qt: FloatArray,
+    mt: FloatArray,
+    ne: IntArray,
+    ye: IntArray,
+    pe: IntArray,
+    ee: FloatArray,
+    qe: FloatArray,
+    me: FloatArray,
+) -> TITEBOIN12Posterior:
+    if np.any((nt > 0) & (et <= 0)) or np.any((ne > 0) & (ee <= 0)):
+        raise ValueError("a treated endpoint has zero effective sample size")
+    n = nt
+    cond = np.empty((d.size, 2), dtype=np.float64)
+    cond_zero = np.empty((d.size, 2), dtype=np.float64)
+    d_idx = d - 1
+    for j, (y, f, window, p, q, ess_arr) in enumerate(
+        ((t, tf, tw, mt, qt, et), (e, ef, ew, me, qe, ee))
+    ):
+        pending = y == -1
+        if np.any(pending):
+            dp = d_idx[pending]
+            p_i = p[dp]
+            q_i = q[dp] / ess_arr[dp]
+            w_i = f[pending] / window
+            denom = q_i + p_i * (1.0 - w_i)
+            cond[pending, j] = p_i * (1.0 - w_i) / denom
+            cond_zero[pending, j] = q_i / denom
+        not_pending = ~pending
+        if np.any(not_pending):
+            yv = y[not_pending]
+            cond[not_pending, j] = yv
+            cond_zero[not_pending, j] = 1.0 - yv
+    pt_i, pe_i = cond[:, 0], cond[:, 1]
+    pt_zero, pe_zero = cond_zero[:, 0], cond_zero[:, 1]
+    cells: FloatArray = np.zeros((k, 4), dtype=float)
+    for j, values in enumerate((pt_zero * pe_i, pt_zero * pe_zero, pt_i * pe_i, pt_i * pe_zero)):
+        np.add.at(cells[:, j], d_idx, values)
+    utilities = np.asarray(design.utilities, dtype=float)
+    x = cells @ utilities / 100.0
+    alpha = 1.0 + x
+    beta = 1.0 + (n - x)
+    utility_mean = 100.0 * alpha / (alpha + beta)
+    u = (
+        utilities[0] * (1 - design.toxicity_limit) * design.efficacy_limit
+        + utilities[1] * (1 - design.toxicity_limit) * (1 - design.efficacy_limit)
+        + utilities[2] * design.toxicity_limit * design.efficacy_limit
+        + utilities[3] * design.toxicity_limit * (1 - design.efficacy_limit)
+    )
+    benchmark = u + (100 - u) / 2
+    util_prob = betaincc(alpha, beta, benchmark / 100.0)
+    tox_over = betaincc(1 + yt, 1 + qt, design.toxicity_limit)
+    eff_futile = betainc(1 + ye, 1 + qe, design.efficacy_limit)
+    posterior = BOIN12Posterior(
+        _readonly(tox_over),
+        _readonly(eff_futile),
+        _readonly(utility_mean),
+        _readonly(util_prob),
+        _readonly(x),
+    )
+    admissible = (tox_over < ct) & (eff_futile < ce)
+    if (
+        not np.all(np.isfinite(tox_over))
+        or not np.all(np.isfinite(eff_futile))
+        or not np.all(np.isfinite(util_prob))
+    ):
+        raise ValueError("posterior probabilities are not finite")
+    pending_both = np.column_stack((pt, pe)).astype(np.int64)
+    events_both = np.column_stack((yt, ye)).astype(np.int64)
+    ess_both = np.column_stack((et, ee))
+    mle_both = np.column_stack((mt, me))
+    return TITEBOIN12Posterior(
+        _readonly(n, np.int64),
+        _readonly(events_both, np.int64),
+        _readonly(pending_both, np.int64),
+        _readonly(ess_both),
+        _readonly(mle_both),
+        _readonly(cond),
+        _readonly(cells),
+        posterior,
+        _readonly(admissible, np.bool_),
+    )
+
+
 def tite_boin12_posterior(
     design: BOIN12Design,
     doses: ArrayLike,
@@ -190,67 +309,157 @@ def tite_boin12_posterior(
     )
     nt, _, yt, pt, et, qt, mt = _endpoint(t, tf, d, tw, k)
     ne, _, ye, pe, ee, qe, me = _endpoint(e, ef, d, ew, k)
-    if np.any((nt > 0) & (et <= 0)) or np.any((ne > 0) & (ee <= 0)):
-        raise ValueError("a treated endpoint has zero effective sample size")
-    n: IntArray = np.bincount(d, minlength=k + 1)[1:].astype(np.int64)
-    cond = np.full((d.size, 2), np.nan)
-    cond_zero = np.full((d.size, 2), np.nan)
-    for j, (y, f, window, p, q) in enumerate(((t, tf, tw, mt, qt), (e, ef, ew, me, qe))):
-        pending = y == -1
-        p_i = p[d[pending] - 1]
-        endpoint_ess = (et if j == 0 else ee)[d[pending] - 1]
-        q_i = q[d[pending] - 1] / endpoint_ess
-        w_i = f[pending] / window
+    return _posterior_from_endpoints(
+        design, d, t, e, tf, ef, tw, ew, k, ct, ce, nt, yt, pt, et, qt, mt, ne, ye, pe, ee, qe, me
+    )
+
+
+def _tite_boin12_decision_core(
+    design: BOIN12Design,
+    d: IntArray,
+    t: IntArray,
+    e: IntArray,
+    tf: FloatArray,
+    ef: FloatArray,
+    tw: float,
+    ew: float,
+    k: int,
+    current: int,
+    prior: NDArray[np.bool_],
+    ct: float,
+    ce: float,
+    max_pending_toxicity: float,
+    max_pending_efficacy: float,
+    run_in_3plus3: bool,
+    *,
+    need_result: bool = True,
+) -> tuple[str, int | None, NDArray[np.bool_], IntArray | None, TITEBOIN12Posterior | None]:
+    nt, _, yt, pt, et, qt, mt = _endpoint(t, tf, d, tw, k)
+    ne, _, ye, pe, ee, qe, me = _endpoint(e, ef, d, ew, k)
+    if np.all(prior):
+        pending_out = _readonly(np.column_stack((pt, pe)), np.int64) if need_result else None
+        return "stop_safety", None, prior.copy(), pending_out, None
+    if nt[current] == 0 or ne[current] == 0:
+        raise ValueError("current_dose must identify a treated dose")
+    frac_t = pt[current] / nt[current]
+    frac_e = pe[current] / ne[current]
+    zero = np.any((nt > 0) & (et <= 0)) or np.any((ne > 0) & (ee <= 0))
+    if frac_t > max_pending_toxicity or frac_e > max_pending_efficacy or zero:
+        action = "suspend_pending" if not zero else "suspend_no_information"
+        pending_out = _readonly(np.column_stack((pt, pe)), np.int64) if need_result else None
+        return action, None, prior.copy(), pending_out, None
+    if need_result:
+        result = _posterior_from_endpoints(
+            design,
+            d,
+            t,
+            e,
+            tf,
+            ef,
+            tw,
+            ew,
+            k,
+            ct,
+            ce,
+            nt,
+            yt,
+            pt,
+            et,
+            qt,
+            mt,
+            ne,
+            ye,
+            pe,
+            ee,
+            qe,
+            me,
+        )
+        allowed = result.admissible & ~prior
+        if not np.any(allowed):
+            return "stop_safety", None, ~allowed, result.pending_counts, result
+        action, next_dose = _boin12_transition(
+            design,
+            current,
+            result.N,
+            result.MLE[:, 0],
+            result.posterior.utility_probability,
+            allowed,
+            int(result.observed_events[current, 0]),
+            run_in_3plus3=run_in_3plus3,
+        )
+        return action, next_dose, ~allowed, result.pending_counts, result
+    # Fast simulation path: compute admissible and utility_probability without building wrappers.
+    d_idx = d - 1
+    pt_i = np.empty(d.size, dtype=np.float64)
+    pt_zero = np.empty(d.size, dtype=np.float64)
+    pending_t = t == -1
+    if np.any(pending_t):
+        dp = d_idx[pending_t]
+        p_i = mt[dp]
+        q_i = qt[dp] / et[dp]
+        w_i = tf[pending_t] / tw
         denom = q_i + p_i * (1.0 - w_i)
-        cond[pending, j] = p_i * (1.0 - w_i) / denom
-        cond_zero[pending, j] = q_i / denom
-        cond[~pending, j] = y[~pending]
-        cond_zero[~pending, j] = 1.0 - y[~pending]
-    pt_i, pe_i = cond[:, 0], cond[:, 1]
-    pt_zero, pe_zero = cond_zero[:, 0], cond_zero[:, 1]
-    cells: FloatArray = np.zeros((k, 4), dtype=float)
-    for j, values in enumerate((pt_zero * pe_i, pt_zero * pe_zero, pt_i * pe_i, pt_i * pe_zero)):
-        np.add.at(cells[:, j], d - 1, values)
-    utilities = np.asarray(design.utilities, dtype=float)
-    x = cells @ utilities / 100.0
+        pt_i[pending_t] = p_i * (1.0 - w_i) / denom
+        pt_zero[pending_t] = q_i / denom
+    not_pt = ~pending_t
+    if np.any(not_pt):
+        yv = t[not_pt]
+        pt_i[not_pt] = yv
+        pt_zero[not_pt] = 1.0 - yv
+    pe_i = np.empty(d.size, dtype=np.float64)
+    pe_zero = np.empty(d.size, dtype=np.float64)
+    pending_e = e == -1
+    if np.any(pending_e):
+        dp = d_idx[pending_e]
+        p_i = me[dp]
+        q_i = qe[dp] / ee[dp]
+        w_i = ef[pending_e] / ew
+        denom = q_i + p_i * (1.0 - w_i)
+        pe_i[pending_e] = p_i * (1.0 - w_i) / denom
+        pe_zero[pending_e] = q_i / denom
+    not_pe = ~pending_e
+    if np.any(not_pe):
+        yv = e[not_pe]
+        pe_i[not_pe] = yv
+        pe_zero[not_pe] = 1.0 - yv
+    utilities = design.utilities
+    u0, u1, u2, u3 = (
+        float(utilities[0]),
+        float(utilities[1]),
+        float(utilities[2]),
+        float(utilities[3]),
+    )
+    patient_u = (pt_zero * (pe_i * u0 + pe_zero * u1) + pt_i * (pe_i * u2 + pe_zero * u3)) / 100.0
+    x = np.bincount(d, weights=patient_u, minlength=k + 1)[1:]
     alpha = 1.0 + x
-    beta = 1.0 + (n - x)
-    utility_mean = 100.0 * alpha / (alpha + beta)
-    u = (
-        utilities[0] * (1 - design.toxicity_limit) * design.efficacy_limit
-        + utilities[1] * (1 - design.toxicity_limit) * (1 - design.efficacy_limit)
-        + utilities[2] * design.toxicity_limit * design.efficacy_limit
-        + utilities[3] * design.toxicity_limit * (1 - design.efficacy_limit)
-    )
-    benchmark = u + (100 - u) / 2
-    util_prob = betaincc(alpha, beta, benchmark / 100.0)
-    tox_over = betaincc(1 + yt, 1 + qt, design.toxicity_limit)
-    eff_futile = betainc(1 + ye, 1 + qe, design.efficacy_limit)
-    posterior = BOIN12Posterior(
-        _readonly(tox_over),
-        _readonly(eff_futile),
-        _readonly(utility_mean),
-        _readonly(util_prob),
-        _readonly(x),
-    )
-    admissible = (tox_over < ct) & (eff_futile < ce)
-    if not np.all(np.isfinite(np.concatenate((tox_over, eff_futile, util_prob)))):
+    beta = 1.0 + (nt - x)
+    tl = design.toxicity_limit
+    el = design.efficacy_limit
+    u = u0 * (1.0 - tl) * el + u1 * (1.0 - tl) * (1.0 - el) + u2 * tl * el + u3 * tl * (1.0 - el)
+    benchmark = (u + (100.0 - u) * 0.5) / 100.0
+    util_prob = betaincc(alpha, beta, benchmark)
+    tox_over = betaincc(1 + yt, 1 + qt, tl)
+    eff_futile = betainc(1 + ye, 1 + qe, el)
+    if (
+        not np.all(np.isfinite(tox_over))
+        or not np.all(np.isfinite(eff_futile))
+        or not np.all(np.isfinite(util_prob))
+    ):
         raise ValueError("posterior probabilities are not finite")
-    pending_both = np.column_stack((pt, pe)).astype(np.int64)
-    events_both = np.column_stack((yt, ye)).astype(np.int64)
-    ess_both = np.column_stack((et, ee))
-    mle_both = np.column_stack((mt, me))
-    return TITEBOIN12Posterior(
-        _readonly(n, np.int64),
-        _readonly(events_both, np.int64),
-        _readonly(pending_both, np.int64),
-        _readonly(ess_both),
-        _readonly(mle_both),
-        _readonly(cond),
-        _readonly(cells),
-        posterior,
-        _readonly(admissible, np.bool_),
+    allowed = (tox_over < ct) & (eff_futile < ce) & ~prior
+    if not np.any(allowed):
+        return "stop_safety", None, ~allowed, None, None
+    action, next_dose = _boin12_transition(
+        design,
+        current,
+        nt,
+        mt,
+        util_prob,
+        allowed,
+        int(yt[current]),
+        run_in_3plus3=run_in_3plus3,
     )
+    return action, next_dose, ~allowed, None, None
 
 
 def tite_boin12_decision(
@@ -295,60 +504,47 @@ def tite_boin12_decision(
     )
     if not 1 <= int(current_value) <= k:
         raise ValueError("current_dose must be an integer dose index in [1,n_doses]")
-    prior = np.zeros(k, dtype=bool) if eliminated is None else np.asarray(eliminated)
-    if prior.shape != (k,) or not np.all(np.isin(prior, (False, True, 0, 1))):
-        raise ValueError("eliminated must match n_doses")
-    prior = prior.astype(bool)
-    nt, _, _, pt, et, _, _ = _endpoint(t, tf, d, tw, k)
-    ne, _, _, pe, ee, _, _ = _endpoint(e, ef, d, ew, k)
-    current = int(current_value) - 1
-    if np.all(prior):
-        return TITEBOIN12Decision(
-            "stop_safety",
-            None,
-            _readonly(prior, np.bool_),
-            _readonly(np.column_stack((pt, pe)), np.int64),
-            None,
-        )
-    if nt[current] == 0 or ne[current] == 0:
-        raise ValueError("current_dose must identify a treated dose")
-    frac_t = pt[current] / nt[current]
-    frac_e = pe[current] / ne[current]
+    if eliminated is None:
+        prior = np.zeros(k, dtype=bool)
+    else:
+        prior_raw = np.asarray(eliminated)
+        if prior_raw.shape != (k,):
+            raise ValueError("eliminated must match n_doses")
+        if prior_raw.dtype == np.bool_:
+            prior = prior_raw
+        elif prior_raw.dtype.kind in "iu":
+            if np.any((prior_raw != 0) & (prior_raw != 1)):
+                raise ValueError("eliminated must match n_doses")
+            prior = prior_raw.astype(bool)
+        else:
+            if not np.all(np.isin(prior_raw, (False, True, 0, 1))):
+                raise ValueError("eliminated must match n_doses")
+            prior = prior_raw.astype(bool)
     max_pending_toxicity = scalar(max_pending_toxicity, "max_pending_toxicity")
     max_pending_efficacy = scalar(max_pending_efficacy, "max_pending_efficacy")
-    zero = np.any((nt > 0) & (et <= 0)) or np.any((ne > 0) & (ee <= 0))
     if not 0 <= max_pending_toxicity <= 1 or not 0 <= max_pending_efficacy <= 1:
         raise ValueError("pending thresholds must lie in [0,1]")
-    if frac_t > max_pending_toxicity or frac_e > max_pending_efficacy or zero:
-        action = "suspend_pending" if not zero else "suspend_no_information"
-        return TITEBOIN12Decision(
-            action,
-            None,
-            _readonly(prior, np.bool_),
-            _readonly(np.column_stack((pt, pe)), np.int64),
-            None,
-        )
-    result = tite_boin12_posterior(
-        design, d, t, e, tf, ef, toxicity_window=tw, efficacy_window=ew, n_doses=k
-    )
-    allowed = result.admissible & ~prior
-    if not np.any(allowed):
-        return TITEBOIN12Decision(
-            "stop_safety", None, _readonly(~allowed, np.bool_), result.pending_counts, result
-        )
-    action, next_dose = _boin12_transition(
+    action, next_dose, elim_out, pending_out, result = _tite_boin12_decision_core(
         design,
-        current,
-        result.N,
-        result.MLE[:, 0],
-        result.posterior.utility_probability,
-        allowed,
-        int(result.observed_events[current, 0]),
-        run_in_3plus3=run_in_3plus3,
+        d,
+        t,
+        e,
+        tf,
+        ef,
+        tw,
+        ew,
+        k,
+        int(current_value) - 1,
+        prior,
+        ct,
+        ce,
+        max_pending_toxicity,
+        max_pending_efficacy,
+        bool(run_in_3plus3),
+        need_result=True,
     )
-    return TITEBOIN12Decision(
-        action, next_dose, _readonly(~allowed, np.bool_), result.pending_counts, result
-    )
+    assert pending_out is not None
+    return TITEBOIN12Decision(action, next_dose, _readonly(elim_out, np.bool_), pending_out, result)
 
 
 def tite_boin12_select_obd(

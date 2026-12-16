@@ -117,11 +117,57 @@ def _pmf(n: int, k: int, p: float) -> float:
 
 
 def _kernel(old: int, new: int, p: float) -> np.ndarray:
-    out = np.zeros((new + 1, old + 1))
-    for j in range(old + 1):
-        for add in range(new - old + 1):
-            out[j + add, j] = _pmf(new - old, add, p)
+    dn = new - old
+    if p == 0.0:
+        pmf = np.zeros(dn + 1, dtype=np.float64)
+        pmf[0] = 1.0
+    elif p == 1.0:
+        pmf = np.zeros(dn + 1, dtype=np.float64)
+        pmf[dn] = 1.0
+    else:
+        pmf = np.array([_pmf(dn, add, p) for add in range(dn + 1)], dtype=np.float64)
+    out = np.zeros((new + 1, old + 1), dtype=np.float64)
+    j = np.arange(old + 1)
+    for add in range(dn + 1):
+        out[j + add, j] = pmf[add]
     return out
+
+
+def _look_surface(
+    endpoint: str, prior: np.ndarray, ne: int, nc: int, margin: float, tol: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute the full (ne + 1, nc + 1) posterior probability and error surface in one batch."""
+    if margin == 0.0 and ne == nc and np.array_equal(prior[0], prior[1]):
+        # With identical arm priors and sizes at margin 0, P(E > C | e, c) = P(C > E | c, e)
+        # and the diagonal is exactly 0.5; evaluate only the upper triangle e < c.
+        iu, ju = np.triu_indices(ne + 1, k=1)
+        a0, b0 = float(prior[0, 0]), float(prior[0, 1])
+        ep = BetaBinomialPosterior(a0 + iu, b0 + (ne - iu))
+        cp = BetaBinomialPosterior(a0 + ju, b0 + (nc - ju))
+        result = (
+            compare_beta_difference(cp, ep, 0.0, absolute_tolerance=tol)
+            if endpoint == "efficacy"
+            else compare_beta_difference(ep, cp, 0.0, absolute_tolerance=tol)
+        )
+        prob = np.full((ne + 1, nc + 1), 0.5, dtype=np.float64)
+        err = np.zeros((ne + 1, nc + 1), dtype=np.float64)
+        prob[iu, ju] = result.above_margin
+        prob[ju, iu] = result.below_margin
+        err[iu, ju] = result.absolute_error
+        err[ju, iu] = result.absolute_error
+        return prob, err
+    e = np.arange(ne + 1, dtype=np.float64)[:, None]
+    c = np.arange(nc + 1, dtype=np.float64)[None, :]
+    ep = BetaBinomialPosterior(prior[0, 0] + e, prior[0, 1] + (ne - e))
+    cp = BetaBinomialPosterior(prior[1, 0] + c, prior[1, 1] + (nc - c))
+    result = (
+        compare_beta_difference(cp, ep, margin, absolute_tolerance=tol)
+        if endpoint == "efficacy"
+        else compare_beta_difference(ep, cp, margin, absolute_tolerance=tol)
+    )
+    return np.asarray(result.above_margin, dtype=np.float64), np.asarray(
+        result.absolute_error, dtype=np.float64
+    )
 
 
 @dataclass(frozen=True)
@@ -209,12 +255,26 @@ class Rbop2BinaryDesign:
 
     def _tables(self) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
         result: list[tuple[np.ndarray, np.ndarray]] = []
-        for i, (ne, nc) in enumerate(self.looks):
-            f: np.ndarray = np.zeros((int(ne) + 1, int(nc) + 1), bool)
-            s = np.zeros_like(f)
-            for e in range(int(ne) + 1):
-                for c in range(int(nc) + 1):
-                    _, _, f[e, c], s[e, c] = self._decision(e, c, int(ne), int(nc), i)
+        for i, (ne0, nc0) in enumerate(self.looks):
+            ne, nc = int(ne0), int(nc0)
+            p, err = _look_surface(
+                self.endpoint, self.prior, ne, nc, self.margin, self.absolute_tolerance
+            )
+            lower, upper = float(self.lower_cutoffs[i]), float(self.upper_cutoffs[i])
+            check_lower = not (lower == 0.0 and self.margin < 1.0)
+            check_upper = not (upper == 1.0 and self.margin > -1.0)
+            f = (p < lower) if check_lower else np.zeros((ne + 1, nc + 1), dtype=bool)
+            s = (p >= upper) if check_upper else np.zeros((ne + 1, nc + 1), dtype=bool)
+            near = np.zeros((ne + 1, nc + 1), dtype=bool)
+            if check_lower:
+                near |= (err > 0) & (np.abs(p - lower) <= err)
+            if check_upper:
+                near |= (err > 0) & (np.abs(p - upper) <= err)
+            if np.any(near):
+                for e_idx, c_idx in np.argwhere(near):
+                    _, _, f[e_idx, c_idx], s[e_idx, c_idx] = self._decision(
+                        int(e_idx), int(c_idx), ne, nc, i
+                    )
             result.append((f, s))
         return tuple(result)
 

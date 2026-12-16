@@ -92,6 +92,84 @@ def wfmm_named_wavelet_basis(
     return replace(result, wavelet_name=name)
 
 
+@lru_cache(maxsize=256)
+def _extended_pair_cached(
+    n: int,
+    depth: int,
+    low_bytes: bytes,
+    high_bytes: bytes,
+    boundary: str,
+):
+    low = np.frombuffer(low_bytes, dtype=np.float64)
+    high = np.frombuffer(high_bytes, dtype=np.float64)
+    length = low.size
+    widths = [n]
+    for _ in range(depth):
+        widths.append((widths[-1] + length - 1) // 2)
+
+    current = None
+    bands = []
+    synth_low_steps = []
+    synth_high_steps = []
+    for old, width in zip(widths[:-1], widths[1:], strict=True):
+        step_low = np.zeros((old, width), dtype=np.float64)
+        step_high = np.zeros((old, width), dtype=np.float64)
+        s_low = np.zeros((width, old), dtype=np.float64)
+        s_high = np.zeros((width, old), dtype=np.float64)
+        cols = np.arange(width)
+        base = 2 * cols - (length - 2)
+        for tap, (lo, hi) in enumerate(zip(low, high, strict=True)):
+            lo_f, hi_f = float(lo), float(hi)
+            index = base + tap
+            valid = (index >= 0) & (index < old)
+            if boundary == "periodic":
+                mapped = index % old
+                np.add.at(step_low, (mapped, cols), lo_f)
+                np.add.at(step_high, (mapped, cols), hi_f)
+            elif boundary == "reflection":
+                folded = index % (2 * old)
+                mapped = np.where(folded < old, folded, 2 * old - 1 - folded)
+                np.add.at(step_low, (mapped, cols), lo_f)
+                np.add.at(step_high, (mapped, cols), hi_f)
+            else:
+                v_idx = index[valid]
+                v_col = cols[valid]
+                step_low[v_idx, v_col] += lo_f
+                step_high[v_idx, v_col] += hi_f
+            v_idx = index[valid]
+            v_col = cols[valid]
+            s_low[v_col, v_idx] += lo_f
+            s_high[v_col, v_idx] += hi_f
+        if current is None:
+            bands.append(step_high)
+            current = step_low
+        else:
+            bands.append(current @ step_high)
+            current = current @ step_low
+        synth_low_steps.append(s_low)
+        synth_high_steps.append(s_high)
+    assert current is not None
+    analysis = np.concatenate((current, *bands[::-1]), axis=1)
+
+    low_prod = synth_low_steps[0]
+    synth_details = [synth_high_steps[0]]
+    for level in range(1, depth):
+        synth_details.append(synth_high_steps[level] @ low_prod)
+        low_prod = synth_low_steps[level] @ low_prod
+    synthesis = np.concatenate((low_prod, *synth_details[::-1]), axis=0)
+
+    partitions = np.concatenate(
+        [np.full(width, i, dtype=np.int64) for i, width in enumerate([widths[-1], *widths[:0:-1]])]
+    )
+    scales = np.concatenate(
+        [
+            np.full(widths[-1], depth, dtype=np.int64),
+            *[np.full(widths[j], j, dtype=np.int64) for j in range(depth, 0, -1)],
+        ]
+    )
+    return _freeze(analysis), _freeze(synthesis), _frozen_int(scales), _frozen_int(partitions)
+
+
 def _extended_pair(time_count, levels, low, high, boundary, max_work):
     n = _setting(time_count, "time_count", 2, 512)
     depth = _setting(levels, "levels", 1, 12)
@@ -105,51 +183,12 @@ def _extended_pair(time_count, levels, low, high, boundary, max_work):
     k = widths[-1] + sum(widths[1:])
     if 6 * max(n, k) ** 2 > 2_000_000 or 4 * (n + k) * k * length > budget:
         raise ValueError("extended basis exceeds bounded matrix/work limits")
-    current = np.eye(n)
-    bands = []
-    for old, width in zip(widths[:-1], widths[1:], strict=True):
-        approximation = np.zeros((n, width))
-        detail = np.zeros_like(approximation)
-        for tap, (lo, hi) in enumerate(zip(low, high, strict=True)):
-            index = 2 * np.arange(width) + tap - (length - 2)
-            valid = (index >= 0) & (index < old)
-            if boundary == "periodic":
-                mapped = index % old
-            elif boundary == "reflection":
-                folded = index % (2 * old)
-                mapped = np.where(folded < old, folded, 2 * old - 1 - folded)
-            else:
-                mapped = np.clip(index, 0, old - 1)
-            values = current[:, mapped]
-            if boundary == "zero":
-                values = values * valid
-            approximation += float(lo) * values
-            detail += float(hi) * values
-        current = approximation
-        bands.append(detail)
-    analysis = np.concatenate((current, *bands[::-1]), axis=1)
-    units = np.eye(k)
-    current = units[:, : widths[-1]]
-    offset = widths[-1]
-    for level in range(depth, 0, -1):
-        width = widths[level]
-        old = widths[level - 1]
-        detail = units[:, offset : offset + width]
-        offset += width
-        output = np.zeros((k, old))
-        for tap, (lo, hi) in enumerate(zip(low, high, strict=True)):
-            index = 2 * np.arange(width) + tap - (length - 2)
-            valid = (index >= 0) & (index < old)
-            output[:, index[valid]] += float(lo) * current[:, valid] + float(hi) * detail[:, valid]
-        current = output
-    partitions = np.concatenate(
-        [np.full(width, i, dtype=np.int64) for i, width in enumerate([widths[-1], *widths[:0:-1]])]
-    )
-    scales = np.concatenate(
-        [
-            np.full(widths[-1], depth, dtype=np.int64),
-            *[np.full(widths[j], j, dtype=np.int64) for j in range(depth, 0, -1)],
-        ]
+    analysis, synthesis, scales, partitions = _extended_pair_cached(
+        n,
+        depth,
+        np.ascontiguousarray(low, dtype=np.float64).tobytes(),
+        np.ascontiguousarray(high, dtype=np.float64).tobytes(),
+        boundary,
     )
     return WFMMBasis(
         "custom",
@@ -158,10 +197,10 @@ def _extended_pair(time_count, levels, low, high, boundary, max_work):
         length,
         low,
         high,
-        _freeze(analysis),
-        _frozen_int(scales),
-        _frozen_int(partitions),
+        analysis,
+        scales,
+        partitions,
         budget,
-        _freeze(current),
+        synthesis,
         boundary,
     )

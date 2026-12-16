@@ -5,10 +5,16 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
+from ._tite_calendar import CalendarTrial
 from ._tite_simulation import CalendarSimulation, simulate_calendar
-from ._validation import FloatArray
+from ._validation import FloatArray, scalar
 from .boin import BOINDesign
-from .tite_boin_trial import TITEBOINTrial, run_tite_boin_trial
+from .tite_boin_trial import (
+    TITEBOINTrial,
+    _normalize_trimester,
+    _run_tite_boin_trial_fast,
+    run_tite_boin_trial,
+)
 
 
 @dataclass(frozen=True)
@@ -167,37 +173,81 @@ def simulate_tite_boin(
     poor-allocation/overdose risks without changing the random stream.
     """
     validated_mtd = _validate_true_mtd(true_mtd, true_toxicity)
+    use_fast = type(design) is BOINDesign
+    if use_fast:
+        complete = scalar(minimum_complete_fraction, "minimum_complete_fraction")
+        minimum = scalar(minimum_pending_followup, "minimum_pending_followup")
+        if not 0.25 <= complete <= 1 or not 0 <= minimum <= 1:
+            raise ValueError(
+                "require completion fraction in [.25,1] and minimum follow-up in [0,1]"
+            )
+        prior_trimester = _normalize_trimester(trimester_probabilities)
+        _, _, _, eliminate_min, lowest_stop_min = design._boundary_arrays(200)
 
-    def replay(
-        gaps: FloatArray, delays: FloatArray, duration: float, size: int, start: int
-    ) -> TITEBOINTrial:
-        return run_tite_boin_trial(
-            design,
-            gaps,
-            delays,
-            duration,
-            cohort_size=size,
-            start_dose=start,
-            trimester_probabilities=trimester_probabilities,
-            minimum_complete_fraction=minimum_complete_fraction,
-            minimum_pending_followup=minimum_pending_followup,
+        def replay(
+            gaps: FloatArray, delays: FloatArray, duration: float, size: int, start: int
+        ) -> CalendarTrial[None]:
+            return _run_tite_boin_trial_fast(
+                design,
+                gaps,
+                delays,
+                duration,
+                cohort_size=size,
+                start_dose=start,
+                prior_trimester=prior_trimester,
+                minimum_complete_fraction=complete,
+                minimum_pending_followup=minimum,
+                eliminate_min=eliminate_min,
+                lowest_stop_min=lowest_stop_min,
+            )
+
+        result = simulate_calendar(
+            replay,
+            true_toxicity,
+            window,
+            accrual_rate,
+            cohorts,
+            cohort_size,
+            trials,
+            start_dose,
+            arrival,
+            event_distribution,
+            late_probability,
+            event_trimester_probabilities,
+            rng,
         )
+    else:
 
-    result = simulate_calendar(
-        replay,
-        true_toxicity,
-        window,
-        accrual_rate,
-        cohorts,
-        cohort_size,
-        trials,
-        start_dose,
-        arrival,
-        event_distribution,
-        late_probability,
-        event_trimester_probabilities,
-        rng,
-    )
+        def replay_slow(
+            gaps: FloatArray, delays: FloatArray, duration: float, size: int, start: int
+        ) -> TITEBOINTrial:
+            return run_tite_boin_trial(
+                design,
+                gaps,
+                delays,
+                duration,
+                cohort_size=size,
+                start_dose=start,
+                trimester_probabilities=trimester_probabilities,
+                minimum_complete_fraction=minimum_complete_fraction,
+                minimum_pending_followup=minimum_pending_followup,
+            )
+
+        result = simulate_calendar(
+            replay_slow,
+            true_toxicity,
+            window,
+            accrual_rate,
+            cohorts,
+            cohort_size,
+            trials,
+            start_dose,
+            arrival,
+            event_distribution,
+            late_probability,
+            event_trimester_probabilities,
+            rng,
+        )
     return TITEBOINSimulation(
         result.patients,
         result.toxicities,

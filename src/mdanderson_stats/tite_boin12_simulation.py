@@ -11,7 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 from .boin12 import BOIN12Design
 from .tite_boin12 import _readonly
 from .tite_boin12_bda import _prior as _bda_prior
-from .tite_boin12_calendar import run_tite_boin12_calendar_trial
+from .tite_boin12_calendar import _run_tite_boin12_calendar_trial_impl
 from .uboin_simulation import uboin_gumbel_probabilities
 
 type FloatArray = NDArray[np.float64]
@@ -396,7 +396,7 @@ def simulate_tite_boin12(
             else np.asarray(arrival_rng.exponential(fixed_gap, size=maximum), dtype=float)
         )
         tox_tape, eff_tape = _potential_tapes(outcome_rng, grid, maximum, tox_window, eff_window)
-        trial_result = run_tite_boin12_calendar_trial(
+        trial_result = _run_tite_boin12_calendar_trial_impl(
             design,
             gaps,
             tox_tape,
@@ -417,6 +417,7 @@ def simulate_tite_boin12(
             max_pending_toxicity=pending_tox,
             max_pending_efficacy=pending_eff,
             run_in_3plus3=run_in_3plus3,
+            record_steps=False,
         )
         patients[trial] = trial_result.patients
         toxicities[trial] = trial_result.observed_toxicities

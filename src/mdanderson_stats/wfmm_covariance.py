@@ -170,10 +170,16 @@ def _draw_variance_functions(variances: FloatArray, basis: WFMMBasis) -> FloatAr
         else:
             inverse_rows = _inverse_basis_rows(basis, start, end)
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            for offset, basis_row in enumerate(inverse_rows):
-                root_weight = np.sqrt(flattened[:, :, start + offset])[:, :, None]
-                contribution_root = root_weight * basis_row[None, None, :]
-                output += contribution_root * contribution_root
+            chunk = flattened[:, :, start:end]
+            max_w = float(np.max(chunk)) if chunk.size else 0.0
+            max_b = float(np.max(np.abs(inverse_rows))) if inverse_rows.size else 0.0
+            if max_w <= 1e140 and max_b <= 1e70:
+                output += chunk @ np.square(inverse_rows)
+            else:
+                for offset, basis_row in enumerate(inverse_rows):
+                    root_weight = np.sqrt(flattened[:, :, start + offset])[:, :, None]
+                    contribution_root = root_weight * basis_row[None, None, :]
+                    output += contribution_root * contribution_root
     if not np.all(np.isfinite(output)):
         raise ArithmeticError("WFMM variance function is not representable")
     return output

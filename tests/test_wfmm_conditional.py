@@ -123,6 +123,25 @@ def test_iteration_failure_is_a_hold_not_usable_proposals():
     assert "optimizer_hold" in result.status
 
 
+def test_lbfgsb_line_search_roundoff_floor_still_selects_converged_stationary_point():
+    from mdanderson_stats import wfmm_named_wavelet_basis, wfmm_transform
+    from mdanderson_stats.wfmm_initialization import initialize_wfmm
+
+    y = np.random.default_rng(46).normal(size=(8, 9))
+    basis = wfmm_named_wavelet_basis(9, wavelet="coif1")
+    transformed = wfmm_transform(y, basis)
+    init = initialize_wfmm(
+        transformed.coefficients,
+        np.ones((8, 1)),
+        coefficient_partition=transformed.coefficient_partition,
+    )
+    assert init.ready_for_sampling
+    assert init.holds == ()
+    assert init.conditional.optimizer_success.all()
+    assert init.conditional.positive_proposals
+    assert float(np.max(init.conditional.projected_gradient)) < 1e-6
+
+
 def test_owned_readonly_outputs():
     result = fit_wfmm_conditional_variances(**inputs(CASES[0]))
     for value in vars(result).values():

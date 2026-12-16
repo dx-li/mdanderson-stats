@@ -296,30 +296,50 @@ def _analysis_pair(
     values: FloatArray, low: FloatArray, high: FloatArray
 ) -> tuple[FloatArray, FloatArray]:
     n = values.shape[1]
-    half = n // 2
-    low_out = np.zeros((values.shape[0], half), dtype=np.float64)
-    high_out = np.zeros_like(low_out)
-    sample = 2 * np.arange(half)
+    length = low.size
+    pad = length - 1
+    if pad == 0:
+        padded = values
+    elif pad <= n:
+        padded = np.concatenate((values, values[:, :pad]), axis=1)
+    else:
+        repeats = (n + pad - 1) // n + 1
+        padded = np.tile(values, (1, repeats))[:, : n + pad]
+    windows = np.lib.stride_tricks.sliding_window_view(padded, length, axis=1)[:, ::2, :]
+    filters = np.column_stack((low, high))
     with np.errstate(over="ignore", invalid="ignore"):
-        for tap, (lo, hi) in enumerate(zip(low, high, strict=True)):
-            indices = (sample + tap) % n
-            low_out += float(lo) * values[:, indices]
-            high_out += float(hi) * values[:, indices]
-    if not np.all(np.isfinite(low_out)) or not np.all(np.isfinite(high_out)):
+        both = windows @ filters
+    if not np.all(np.isfinite(both)):
         raise ArithmeticError("wavelet coefficients exceed floating-point range")
-    return low_out, high_out
+    return both[:, :, 0], both[:, :, 1]
 
 
 def _synthesis_pair(
     low_values: FloatArray, high_values: FloatArray, low: FloatArray, high: FloatArray
 ) -> FloatArray:
-    n = 2 * low_values.shape[1]
-    output = np.zeros((low_values.shape[0], n), dtype=np.float64)
-    sample = 2 * np.arange(low_values.shape[1])
+    rows, half = low_values.shape
+    n = 2 * half
+    k_len = low.size // 2
+    pad = k_len - 1
     with np.errstate(over="ignore", invalid="ignore"):
-        for tap, (lo, hi) in enumerate(zip(low, high, strict=True)):
-            indices = (sample + tap) % n
-            output[:, indices] += float(lo) * low_values + float(hi) * high_values
+        if pad == 0:
+            output = np.empty((rows, n), dtype=np.float64)
+            output[:, 0::2] = float(low[0]) * low_values + float(high[0]) * high_values
+            output[:, 1::2] = float(low[1]) * low_values + float(high[1]) * high_values
+        else:
+            if pad <= half:
+                low_pad = np.concatenate((low_values[:, -pad:], low_values), axis=1)
+                high_pad = np.concatenate((high_values[:, -pad:], high_values), axis=1)
+            else:
+                repeats = (pad + half - 1) // half + 1
+                offset = repeats * half - (pad + half)
+                low_pad = np.tile(low_values, (1, repeats))[:, offset:]
+                high_pad = np.tile(high_values, (1, repeats))[:, offset:]
+            low_win = np.lib.stride_tricks.sliding_window_view(low_pad, k_len, axis=1)
+            high_win = np.lib.stride_tricks.sliding_window_view(high_pad, k_len, axis=1)
+            low_pair = np.column_stack((low[0::2][::-1], low[1::2][::-1]))
+            high_pair = np.column_stack((high[0::2][::-1], high[1::2][::-1]))
+            output = (low_win @ low_pair + high_win @ high_pair).reshape(rows, n)
     if not np.all(np.isfinite(output)):
         raise ArithmeticError("inverse wavelet transform is not finite")
     return output

@@ -94,6 +94,7 @@ class BOINCombDesign:
     safety_offset: float = 0.05
     early_stop_patients: int | None = 100
     _base: BOINDesign = field(init=False, repr=False, compare=False)
+    _interval_cache: dict[tuple[int, int], float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         base = BOINDesign(
@@ -111,6 +112,21 @@ class BOINCombDesign:
         object.__setattr__(self, "elimination_probability", base.elimination_probability)
         object.__setattr__(self, "safety_offset", base.safety_offset)
         object.__setattr__(self, "_base", base)
+        object.__setattr__(self, "_interval_cache", {})
+
+    def _cached_interval_probability(self, n_val: int, y_val: int) -> float:
+        key = (n_val, y_val)
+        cached = self._interval_cache.get(key)
+        if cached is not None:
+            return cached
+        score = _interval_probability(
+            y_val + 0.5,
+            n_val - y_val + 0.5,
+            self.escalation_boundary,
+            self.deescalation_boundary,
+        )
+        self._interval_cache[key] = score
+        return score
 
     @property
     def escalation_boundary(self) -> float:
@@ -132,7 +148,7 @@ class BOINCombDesign:
         *,
         closure: str = "rectangle",
     ) -> tuple[BoolMatrix, FloatArray]:
-        posterior = betaincc(y + 1, n - y + 1, self.target)
+        posterior = self._base._overdose_lookup(n, y)
         state = np.zeros(n.shape, dtype=bool)
         if inherited is not None:
             prior = np.asarray(inherited)
@@ -196,41 +212,37 @@ class BOINCombDesign:
             and n[i, j] >= self.early_stop_patients
         ):
             return BOINCombDecision("stop_precision", None, state, posterior)
-        table = self._base.boundary_table(max(1, int(n[i, j])))
+        _, escalate_max, deescalate_min, _, _ = self._base._boundary_arrays(max(1, int(n[i, j])))
         k = int(n[i, j]) - 1
-        if y[i, j] <= table.escalate_max[k]:
+        if y[i, j] <= escalate_max[k]:
             move = ((1, 0), (0, 1))
             # BOIN's source suppresses escalation when a preceding higher-dose
             # cell is already empirically over the toxic alternative.
             candidates: list[tuple[float, tuple[int, int]]] = []
-            raw = np.divide(y, np.where(n == 0, 1, n))
+            raw = None if source_simulation else np.divide(y, np.where(n == 0, 1, n))
             for di, dj in move:
                 a, b = i + di, j + dj
                 if a >= n.shape[0] or b >= n.shape[1] or state[a, b]:
                     continue
-                if not source_simulation and (
+                if raw is not None and (
                     (di and np.any(raw[a, : j + 1] >= self.deescalation_boundary))
                     or (dj and np.any(raw[: i + 1, b] >= self.deescalation_boundary))
                 ):
                     continue
-                aa, bb = y[a, b] + 0.5, n[a, b] - y[a, b] + 0.5
-                score = _interval_probability(
-                    aa, bb, self.escalation_boundary, self.deescalation_boundary
-                )
-                candidates.append((score + n[a, b] * 0.0005, (a, b)))
+                nab = int(n[a, b])
+                score = self._cached_interval_probability(nab, int(y[a, b]))
+                candidates.append((score + nab * 0.0005, (a, b)))
             action = "escalate"
-        elif y[i, j] >= table.deescalate_min[k]:
+        elif y[i, j] >= deescalate_min[k]:
             move = ((-1, 0), (0, -1))
             candidates = []
             for di, dj in move:
                 a, b = i + di, j + dj
                 if a < 0 or b < 0 or state[a, b]:
                     continue
-                aa, bb = y[a, b] + 0.5, n[a, b] - y[a, b] + 0.5
-                score = _interval_probability(
-                    aa, bb, self.escalation_boundary, self.deescalation_boundary
-                )
-                candidates.append((score + n[a, b] * 0.0005, (a, b)))
+                nab = int(n[a, b])
+                score = self._cached_interval_probability(nab, int(y[a, b]))
+                candidates.append((score + nab * 0.0005, (a, b)))
             action = "deescalate"
         else:
             if state[i, j]:
@@ -260,15 +272,9 @@ class BOINCombDesign:
         """
         n, y = _validate_counts(patients, toxicities)
         state, _ = self._state(n, y, eliminated)
-        a, b = y + 0.5, n - y + 0.5
         score = np.empty(n.shape, dtype=float)
         for index in np.ndindex(n.shape):
-            score[index] = _interval_probability(
-                float(a[index]),
-                float(b[index]),
-                self.escalation_boundary,
-                self.deescalation_boundary,
-            )
+            score[index] = self._cached_interval_probability(int(n[index]), int(y[index]))
         score[state] = -np.inf
         return _owned(score)
 

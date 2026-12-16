@@ -181,7 +181,7 @@ def test_spatial_initializer_hold_is_preserved_without_sampling():
         spatial_shape=(4, 4, 2),
         draws=8,
         warmup=4,
-        optimizer_iterations=50,
+        optimizer_iterations=1,
     )
     result = run_wfmm_study(read_wfmm_study(study.to_json()))
     assert "conditional_optimizer_not_converged" in result.initialization.holds

@@ -578,21 +578,43 @@ def calibrate_rbop2_binary_parametric(
 
     best_key: tuple[float, float, int, int] | None = None
     best_pair: tuple[int, int] | None = None
-    best_cutoffs: Rbop2ParametricCutoffs | None = None
+
+    totals = template.looks[:, 0] + template.looks[:, 1]
+    info = totals.astype(np.float64) / float(totals[-1])
+    sqrt_info_interim = np.sqrt(info[:-1]) if totals.size > 1 else np.empty(0, dtype=np.float64)
+    z_crits = norm.ppf(0.5 + lams / 2.0) if mode != "futility" else None
+    n_looks = totals.size
+    cal_prior_frozen = template.prior
+    ana_prior_frozen = _freeze(ana_prior) if n_priors == 2 else cal_prior_frozen
 
     for i, lam_val in enumerate(lams):
+        lam_f = float(lam_val)
+        if mode == "futility":
+            upper_base = np.ones(n_looks, dtype=np.float64)
+            upper_base[-1] = lam_f
+        else:
+            assert z_crits is not None
+            upper_base = np.empty(n_looks, dtype=np.float64)
+            if n_looks > 1:
+                upper_base[:-1] = 2.0 * norm.cdf(float(z_crits[i]) / sqrt_info_interim) - 1.0
+            upper_base[-1] = lam_f
         for j, gamma_val in enumerate(gammas):
-            cutoffs = rbop2_parametric_cutoffs(
-                template.looks, lam=float(lam_val), gamma=float(gamma_val), monitoring=mode
-            )
-            cal_design = rbop2_binary_design(
+            lower = lam_f * np.power(info, float(gamma_val))
+            lower[-1] = lam_f
+            if mode == "futility":
+                upper = upper_base
+            else:
+                upper = upper_base.copy()
+                if n_looks > 1:
+                    upper[:-1] = np.clip(upper[:-1], lower[:-1], 1.0)
+            cal_design = Rbop2BinaryDesign(
                 template.looks,
-                prior=cal_prior,
-                endpoint=ep,
-                margin=delta,
-                lower_cutoffs=cutoffs.lower_cutoffs,
-                upper_cutoffs=cutoffs.upper_cutoffs,
-                absolute_tolerance=absolute_tolerance,
+                cal_prior_frozen,
+                ep,
+                delta,
+                lower,
+                upper,
+                absolute_tolerance,
             )
             cal_tabs = _fast_tables(cal_design, *cal_surface)
             t1, en0 = _oc_with_kernels(template.looks, null_kernels, cal_tabs, monitoring=mode)
@@ -608,14 +630,14 @@ def calibrate_rbop2_binary_parametric(
                 ana_t1[i, j], ana_pwr[i, j] = t1, pwr
                 ana_en_null[i, j], ana_en_alt[i, j] = en0, en1
             else:
-                ana_design = rbop2_binary_design(
+                ana_design = Rbop2BinaryDesign(
                     template.looks,
-                    prior=ana_prior,
-                    endpoint=ep,
-                    margin=delta,
-                    lower_cutoffs=cutoffs.lower_cutoffs,
-                    upper_cutoffs=cutoffs.upper_cutoffs,
-                    absolute_tolerance=absolute_tolerance,
+                    ana_prior_frozen,
+                    ep,
+                    delta,
+                    lower,
+                    upper,
+                    absolute_tolerance,
                 )
                 ana_tabs = _fast_tables(ana_design, *ana_surface)
                 at1, aen0 = _oc_with_kernels(
@@ -632,15 +654,18 @@ def calibrate_rbop2_binary_parametric(
                 if best_key is None or candidate_key < best_key:
                     best_key = candidate_key
                     best_pair = (i, j)
-                    best_cutoffs = cutoffs
 
     selected_lam: float | None = None
     selected_gamma: float | None = None
+    best_cutoffs: Rbop2ParametricCutoffs | None = None
     selected_design: Rbop2BinaryDesign | None = None
-    if best_pair is not None and best_cutoffs is not None:
+    if best_pair is not None:
         bi, bj = best_pair
         selected_lam = float(lams[bi])
         selected_gamma = float(gammas[bj])
+        best_cutoffs = rbop2_parametric_cutoffs(
+            template.looks, lam=selected_lam, gamma=selected_gamma, monitoring=mode
+        )
         selected_design = rbop2_binary_design(
             template.looks,
             prior=ana_prior,

@@ -19,6 +19,10 @@ plot = [
     "matplotlib>=3.9,<4",
 ]
 
+[project.scripts]
+mda-stats = "mdanderson_stats.agent.cli:main"
+mdanderson-stats = "mdanderson_stats.agent.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.12", "mypy>=1.15"]
 

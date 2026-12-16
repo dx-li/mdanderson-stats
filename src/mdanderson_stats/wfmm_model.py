@@ -6,17 +6,23 @@ not implement a transform or empirical-Bayes initialization.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.linalg import cho_factor, cho_solve, solve_triangular
-from scipy.special import expit, log_ndtr
-from scipy.stats import truncnorm
+from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg.lapack import dpotrf, dtrtrs
+from scipy.special import log_ndtr, ndtri
 
 from ._validation import FloatArray, finite
 from .hierarchical_binomial import ChainSummary, summarize_chains
 from .wfmm_hyperprior import WFMMShrinkageHyperprior, _draw_hyperparameters, _hyperprior_arrays
+
+_SQRT1_2 = 1.0 / math.sqrt(2.0)
+_TINY_FLOAT = float(np.finfo(np.float64).tiny)
+_MAX_FLOAT = float(np.finfo(np.float64).max)
+_HAS_EXTENDED_LONGDOUBLE = int(np.finfo(np.longdouble).bits) > 64
 
 _MAX_DESIGN_CELLS = 2_000_000
 _MAX_RETAINED_CELLS = 2_000_000
@@ -250,27 +256,62 @@ def _marginal_log_likelihood(
     return value
 
 
+def _expit_scalar(value: float) -> float:
+    if value >= 0.0:
+        if value > 709.0:
+            return 1.0
+        return 1.0 / (1.0 + math.exp(-value))
+    if value < -745.0:
+        return 0.0
+    ex = math.exp(value)
+    return ex / (1.0 + ex)
+
+
+def _logaddexp_zero(value: float) -> float:
+    if value > 0.0:
+        return value if value > 709.0 else value + math.log1p(math.exp(-value))
+    return 0.0 if value < -745.0 else math.log1p(math.exp(value))
+
+
 def _log_inverse_gamma_ratio(new: float, old: float, shape: float, scale: float) -> float:
     """Stable log IG(new)/IG(old); normalizing constants cancel."""
+    if not _HAS_EXTENDED_LONGDOUBLE:
+        log_ratio = math.log(new) - math.log(old)
+        reciprocal_difference = 1.0 / new - 1.0 / old
+        result_f = -(shape + 1.0) * log_ratio - scale * reciprocal_difference
+        if math.isnan(result_f):
+            raise ArithmeticError("inverse-gamma log density ratio is indeterminate")
+        return result_f
     extended = np.longdouble
-    log_ratio = np.log(extended(new)) - np.log(extended(old))
-    reciprocal_difference = 1 / extended(new) - 1 / extended(old)
-    result = -(extended(shape) + 1) * log_ratio - extended(scale) * reciprocal_difference
+    log_ratio_ld = np.log(extended(new)) - np.log(extended(old))
+    reciprocal_difference_ld = 1 / extended(new) - 1 / extended(old)
+    result = -(extended(shape) + 1) * log_ratio_ld - extended(scale) * reciprocal_difference_ld
     if np.isnan(result):
         raise ArithmeticError("inverse-gamma log density ratio is indeterminate")
-    if result > np.finfo(np.float64).max:
+    if result > _MAX_FLOAT:
         return np.inf
-    if result < -np.finfo(np.float64).max:
+    if result < -_MAX_FLOAT:
         return -np.inf
     return float(result)
 
 
 def _propose_positive(current: float, sd: float, rng: np.random.Generator) -> float:
-    lower = -current / sd
-    proposal = float(truncnorm.rvs(lower, np.inf, loc=current, scale=sd, random_state=rng))
-    if not np.isfinite(proposal) or proposal <= 0.0:
+    u = rng.random()
+    ratio = current / sd
+    sf_lower = 0.5 * math.erfc(-ratio * _SQRT1_2)
+    if u <= 0.5:
+        p = 0.5 * math.erfc(ratio * _SQRT1_2) + u * sf_lower
+        if p <= 0.0:
+            p = _TINY_FLOAT
+        proposal = current + sd * float(ndtri(p))
+    else:
+        q = (1.0 - u) * sf_lower
+        if q <= 0.0:
+            q = _TINY_FLOAT
+        proposal = current - sd * float(ndtri(q))
+    if not math.isfinite(proposal) or proposal <= 0.0:
         raise ArithmeticError("positive variance proposal is not representable")
-    return proposal
+    return float(proposal)
 
 
 def _draw_fixed_coefficient(
@@ -282,34 +323,33 @@ def _draw_fixed_coefficient(
 ) -> tuple[float, bool]:
     if inclusion_probability == 0.0:
         return 0.0, False
-    if np.isinf(variance):
+    if math.isinf(variance):
         included = inclusion_probability == 1.0 or rng.random() < inclusion_probability
         if not included:
             return 0.0, False
-        draw = np.sqrt(slab_variance) * rng.normal()
-        if not np.isfinite(draw):
+        draw = math.sqrt(slab_variance) * rng.normal()
+        if not math.isfinite(draw):
             raise ArithmeticError("fixed-effect prior draw is nonfinite")
         return float(draw), True
+    log_tau_over_v = math.log(slab_variance) - math.log(variance)
+    slab_fraction = _expit_scalar(log_tau_over_v)
     if inclusion_probability == 1.0:
         included = True
     else:
-        log_tau_over_v = np.log(slab_variance) - np.log(variance)
-        slab_fraction = float(expit(log_tau_over_v))
-        z = bhat / np.sqrt(variance)
+        z = bhat / math.sqrt(variance)
         log_odds = (
-            np.log(inclusion_probability)
-            - np.log1p(-inclusion_probability)
-            - 0.5 * np.logaddexp(0.0, log_tau_over_v)
+            math.log(inclusion_probability)
+            - math.log1p(-inclusion_probability)
+            - 0.5 * _logaddexp_zero(log_tau_over_v)
             + 0.5 * z * z * slab_fraction
         )
-        included = bool(rng.random() < expit(log_odds))
+        included = rng.random() < _expit_scalar(log_odds)
     if not included:
         return 0.0, False
-    fraction = float(expit(np.log(slab_variance) - np.log(variance)))
-    posterior_mean = bhat * fraction
-    posterior_variance = variance * fraction
-    draw = posterior_mean + np.sqrt(posterior_variance) * rng.normal()
-    if not np.isfinite(draw):
+    posterior_mean = bhat * slab_fraction
+    posterior_variance = variance * slab_fraction
+    draw = posterior_mean + math.sqrt(posterior_variance) * rng.normal()
+    if not math.isfinite(draw):
         raise ArithmeticError("fixed-effect posterior draw is nonfinite")
     return float(draw), True
 
@@ -323,32 +363,33 @@ def _sample_random_effects(
     residual_variances: FloatArray,
     coefficient: int,
     rng: np.random.Generator,
+    *,
+    eye_levels: FloatArray | None = None,
 ) -> FloatArray:
     levels = random_design.shape[1]
     if levels == 0:
         return np.empty(0, dtype=np.float64)
     q = random_variances[random_strata, coefficient]
     root_q = np.sqrt(q)
+    inv_s = 1.0 / residual_variances[residual_strata, coefficient]
     scaled_design = random_design * root_q
-    precision = (
-        np.eye(levels)
-        + (scaled_design.T / residual_variances[residual_strata, coefficient]) @ scaled_design
+    weighted_design_t = scaled_design.T * inv_s
+    precision = weighted_design_t @ scaled_design
+    if eye_levels is not None:
+        precision += eye_levels
+    else:
+        precision.flat[:: levels + 1] += 1.0
+    rhs = weighted_design_t @ residual
+    factor, info = dpotrf(precision, lower=1, clean=0, overwrite_a=0)
+    if info != 0:
+        raise ArithmeticError("conditional random-effect precision is not positive definite")
+    y_vec, info_1 = dtrtrs(factor, rhs, lower=1, trans=0, unitdiag=0, overwrite_b=0)
+    z_vec, info_2 = dtrtrs(
+        factor, y_vec + rng.normal(size=levels), lower=1, trans=1, unitdiag=0, overwrite_b=0
     )
-    rhs = scaled_design.T @ (residual / residual_variances[residual_strata, coefficient])
-    try:
-        factor = np.linalg.cholesky(precision)
-    except np.linalg.LinAlgError as exc:
-        raise ArithmeticError(
-            "conditional random-effect precision is not positive definite"
-        ) from exc
-    mean_standardized = solve_triangular(
-        factor.T,
-        solve_triangular(factor, rhs, lower=True, check_finite=False),
-        lower=False,
-        check_finite=False,
-    )
-    noise = solve_triangular(factor.T, rng.normal(size=levels), lower=False, check_finite=False)
-    draw = root_q * (mean_standardized + noise)
+    if info_1 != 0 or info_2 != 0:
+        raise ArithmeticError("conditional random-effect solve failed")
+    draw = root_q * z_vec
     if not np.all(np.isfinite(draw)):
         raise ArithmeticError("random-effect posterior draw is nonfinite")
     return draw
@@ -669,6 +710,91 @@ def fit_wfmm_coefficients(
     proposals = np.zeros_like(acceptance)
     likelihood_evaluations = 0
 
+    has_random = random_group_count > 0
+    z_grams = (
+        np.array(
+            [
+                z[:, random_groups == group] @ z[:, random_groups == group].T
+                for group in range(random_group_count)
+            ],
+            dtype=np.float64,
+        )
+        if has_random
+        else None
+    )
+    z_grams_flat = (
+        np.ascontiguousarray(z_grams.reshape(random_group_count, rows * rows))
+        if z_grams is not None
+        else None
+    )
+    diag_idx = np.arange(rows)
+    const_ll_term = rows * math.log(2.0 * math.pi)
+    eye_levels = np.eye(z.shape[1], dtype=np.float64) if sample_random_effects else None
+
+    def _factor_marginal(q_col: FloatArray, s_col: FloatArray) -> tuple[FloatArray, float]:
+        if not has_random:
+            diag_cov = s_col[residual_groups]
+            if not np.isfinite(diag_cov).all() or (diag_cov <= 0.0).any():
+                raise ArithmeticError("marginal coefficient covariance is not positive definite")
+            logdet = float(np.log(diag_cov).sum())
+            if not math.isfinite(logdet):
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+            return diag_cov, logdet
+        assert z_grams is not None and z_grams_flat is not None
+        if random_group_count == 1:
+            sigma = float(q_col[0]) * z_grams[0]
+        else:
+            sigma = (q_col @ z_grams_flat).reshape(rows, rows)
+        sigma[diag_idx, diag_idx] += s_col[residual_groups]
+        if not np.isfinite(sigma).all():
+            raise ArithmeticError("marginal covariance is outside floating-point range")
+        factor, info = dpotrf(sigma, lower=1, clean=0, overwrite_a=0)
+        if info != 0:
+            raise ArithmeticError("marginal coefficient covariance is not positive definite")
+        logdet = 2.0 * float(np.log(factor.diagonal()).sum())
+        if not math.isfinite(logdet):
+            raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        return factor, logdet
+
+    def _whiten_x(factor: FloatArray) -> tuple[FloatArray, ...]:
+        if not has_random:
+            inv_sqrt = 1.0 / np.sqrt(factor)
+            wx = x * inv_sqrt[:, None]
+        else:
+            wx, info = dtrtrs(factor, x, lower=1, trans=0, unitdiag=0, overwrite_b=0)
+            if info != 0:
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        return tuple(np.ascontiguousarray(wx[:, i]) for i in range(fixed_count))
+
+    def _whiten_vec(factor: FloatArray, vec: FloatArray) -> FloatArray:
+        if not has_random:
+            w = vec / np.sqrt(factor)
+        else:
+            w, info = dtrtrs(factor, vec, lower=1, trans=0, unitdiag=0, overwrite_b=0)
+            if info != 0:
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        if not math.isfinite(float(np.dot(w, w))):
+            raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        return w
+
+    def _ll_from_factor(factor: FloatArray, logdet: float, vec: FloatArray) -> float:
+        if not has_random:
+            solved = vec / factor
+            quadratic = float(np.dot(vec, solved))
+            if not math.isfinite(quadratic):
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        else:
+            w, info = dtrtrs(factor, vec, lower=1, trans=0, unitdiag=0, overwrite_b=0)
+            if info != 0:
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+            quadratic = float(np.dot(w, w))
+            if not math.isfinite(quadratic):
+                raise ArithmeticError("marginal Gaussian solve is nonfinite")
+        value = -0.5 * (const_ll_term + logdet + quadratic)
+        if not math.isfinite(value):
+            raise ArithmeticError("marginal Gaussian log likelihood is nonfinite")
+        return value
+
     for chain in range(chain_count):
         pi_chain, tau_chain = pi.copy(), tau.copy()
         group_pi, group_tau = pi[:, hyper_first].copy(), tau[:, hyper_first].copy()
@@ -682,40 +808,54 @@ def fit_wfmm_coefficients(
                 elif probability > 0.0:
                     gamma[i, k] = rng.random() < probability
                 if gamma[i, k]:
-                    beta[i, k] = np.sqrt(tau[i, k]) * rng.normal()
+                    beta[i, k] = math.sqrt(tau[i, k]) * rng.normal()
 
         q_chain, s_chain = q.copy(), s.copy()
+        cached_factors: list[FloatArray | None] = [None] * coefficient_count
+        cached_logdets = np.zeros(coefficient_count, dtype=np.float64)
+        cached_wx: list[tuple[FloatArray, ...] | None] = [None] * coefficient_count
+        cached_info: list[tuple[float, ...] | None] = [None] * coefficient_count
+
         for iteration in range(iterations):
             log_likelihood = 0.0
             for k in range(coefficient_count):
-                sigma = _marginal_covariance(z, random_groups, q_chain, residual_groups, s_chain, k)
-                try:
-                    factor = np.linalg.cholesky(sigma)
-                except np.linalg.LinAlgError as exc:
-                    raise ArithmeticError(
-                        "marginal coefficient covariance is not positive definite"
-                    ) from exc
-                whitened_x = solve_triangular(factor, x, lower=True, check_finite=False)
+                factor = cached_factors[k]
+                if factor is None:
+                    factor, logdet = _factor_marginal(q_chain[:, k], s_chain[:, k])
+                    cached_factors[k] = factor
+                    cached_logdets[k] = logdet
+                    wx_cols = _whiten_x(factor)
+                    cached_wx[k] = wx_cols
+                    cached_info[k] = tuple(float(np.dot(wi, wi)) for wi in wx_cols)
+                else:
+                    logdet = float(cached_logdets[k])
+                    wx_cols_opt = cached_wx[k]
+                    if wx_cols_opt is None:
+                        wx_cols = _whiten_x(factor)
+                        cached_wx[k] = wx_cols
+                        cached_info[k] = tuple(float(np.dot(wi, wi)) for wi in wx_cols)
+                    else:
+                        wx_cols = wx_cols_opt
+                info_cols = cached_info[k]
+                assert info_cols is not None
                 residual = d[:, k] - x @ beta[:, k]
-                whitened_residual = solve_triangular(
-                    factor, residual, lower=True, check_finite=False
-                )
+                whitened_residual = _whiten_vec(factor, residual)
                 for i in range(fixed_count):
-                    xi = x[:, i]
-                    wi = whitened_x[:, i]
-                    information = float(wi @ wi)
-                    old = beta[i, k]
-                    without = residual + xi * old
-                    whitened_without = whitened_residual + wi * old
-                    if information <= 0.0 or not np.isfinite(information):
+                    wi = wx_cols[i]
+                    information = info_cols[i]
+                    old = float(beta[i, k])
+                    whitened_without = (
+                        whitened_residual + wi * old if old != 0.0 else whitened_residual
+                    )
+                    if information <= 0.0 or not math.isfinite(information):
                         if information == 0.0:
                             bhat, conditional_variance = 0.0, np.inf
                         else:
                             raise ArithmeticError("fixed-effect conditional information is invalid")
                     else:
                         conditional_variance = 1.0 / information
-                        bhat = conditional_variance * float(wi @ whitened_without)
-                    if information > 0.0 and not np.isfinite(conditional_variance):
+                        bhat = conditional_variance * float(np.dot(wi, whitened_without))
+                    if information > 0.0 and not math.isfinite(conditional_variance):
                         raise ArithmeticError(
                             "fixed-effect conditional variance is not representable"
                         )
@@ -728,86 +868,94 @@ def fit_wfmm_coefficients(
                     )
                     gamma[i, k] = included
                     beta[i, k] = new
-                    residual = without - xi * new
-                    whitened_residual = whitened_without - wi * new
-
-                if estimate_variances:
-                    residual = d[:, k] - x @ beta[:, k]
-                    current_ll = _marginal_log_likelihood(
-                        residual, z, random_groups, q_chain, residual_groups, s_chain, k
+                    whitened_residual = (
+                        whitened_without - wi * new if new != 0.0 else whitened_without
                     )
-                    likelihood_evaluations += 1
-                    for group in range(random_group_count):
-                        if q_proposal[group, k] == 0.0:
-                            continue
-                        proposals[group, k] += 1
-                        old = float(q_chain[group, k])
-                        new = _propose_positive(old, float(q_proposal[group, k]), rng)
-                        candidate_q = q_chain.copy()
-                        candidate_q[group, k] = new
-                        candidate_ll = _marginal_log_likelihood(
-                            residual,
-                            z,
-                            random_groups,
-                            candidate_q,
-                            residual_groups,
-                            s_chain,
-                            k,
-                        )
-                        likelihood_evaluations += 1
-                        log_alpha = (
-                            candidate_ll
-                            - current_ll
-                            + _log_inverse_gamma_ratio(
-                                new, old, random_shape[group, k], random_scale[group, k]
-                            )
-                            + log_ndtr(old / q_proposal[group, k])
-                            - log_ndtr(new / q_proposal[group, k])
-                        )
-                        if np.isnan(log_alpha):
-                            raise ArithmeticError("random variance MH acceptance ratio is NaN")
-                        if np.log(rng.random()) < min(0.0, float(log_alpha)):
-                            q_chain[group, k] = new
-                            current_ll = candidate_ll
-                            acceptance[group, k] += 1
-                    for group in range(residual_group_count):
-                        if s_proposal[group, k] == 0.0:
-                            continue
-                        proposals[random_group_count + group, k] += 1
-                        old = float(s_chain[group, k])
-                        new = _propose_positive(old, float(s_proposal[group, k]), rng)
-                        candidate_s = s_chain.copy()
-                        candidate_s[group, k] = new
-                        candidate_ll = _marginal_log_likelihood(
-                            residual,
-                            z,
-                            random_groups,
-                            q_chain,
-                            residual_groups,
-                            candidate_s,
-                            k,
-                        )
-                        likelihood_evaluations += 1
-                        log_alpha = (
-                            candidate_ll
-                            - current_ll
-                            + _log_inverse_gamma_ratio(
-                                new, old, residual_shape[group, k], residual_scale[group, k]
-                            )
-                            + log_ndtr(old / s_proposal[group, k])
-                            - log_ndtr(new / s_proposal[group, k])
-                        )
-                        if np.isnan(log_alpha):
-                            raise ArithmeticError("residual variance MH acceptance ratio is NaN")
-                        if np.log(rng.random()) < min(0.0, float(log_alpha)):
-                            s_chain[group, k] = new
-                            current_ll = candidate_ll
-                            acceptance[random_group_count + group, k] += 1
 
                 residual = d[:, k] - x @ beta[:, k]
-                log_likelihood += _marginal_log_likelihood(
-                    residual, z, random_groups, q_chain, residual_groups, s_chain, k
-                )
+                current_ll = _ll_from_factor(factor, logdet, residual)
+                if estimate_variances:
+                    likelihood_evaluations += 1
+                    q_col = q_chain[:, k]
+                    s_col = s_chain[:, k]
+                    for group in range(random_group_count):
+                        prop_sd = float(q_proposal[group, k])
+                        if prop_sd == 0.0:
+                            continue
+                        proposals[group, k] += 1
+                        old = float(q_col[group])
+                        new = _propose_positive(old, prop_sd, rng)
+                        q_col[group] = new
+                        cand_factor, cand_logdet = _factor_marginal(q_col, s_col)
+                        candidate_ll = _ll_from_factor(cand_factor, cand_logdet, residual)
+                        likelihood_evaluations += 1
+                        log_alpha = (
+                            candidate_ll
+                            - current_ll
+                            + _log_inverse_gamma_ratio(
+                                new,
+                                old,
+                                float(random_shape[group, k]),
+                                float(random_scale[group, k]),
+                            )
+                            + float(log_ndtr(old / prop_sd))
+                            - float(log_ndtr(new / prop_sd))
+                        )
+                        if math.isnan(log_alpha):
+                            raise ArithmeticError("random variance MH acceptance ratio is NaN")
+                        u_acc = rng.random()
+                        if (u_acc == 0.0 and log_alpha > -math.inf) or (
+                            u_acc > 0.0 and math.log(u_acc) < min(0.0, log_alpha)
+                        ):
+                            current_ll = candidate_ll
+                            factor, logdet = cand_factor, cand_logdet
+                            cached_factors[k] = factor
+                            cached_logdets[k] = logdet
+                            cached_wx[k] = None
+                            cached_info[k] = None
+                            acceptance[group, k] += 1
+                        else:
+                            q_col[group] = old
+                    for group in range(residual_group_count):
+                        prop_sd = float(s_proposal[group, k])
+                        if prop_sd == 0.0:
+                            continue
+                        proposals[random_group_count + group, k] += 1
+                        old = float(s_col[group])
+                        new = _propose_positive(old, prop_sd, rng)
+                        s_col[group] = new
+                        cand_factor, cand_logdet = _factor_marginal(q_col, s_col)
+                        candidate_ll = _ll_from_factor(cand_factor, cand_logdet, residual)
+                        likelihood_evaluations += 1
+                        log_alpha = (
+                            candidate_ll
+                            - current_ll
+                            + _log_inverse_gamma_ratio(
+                                new,
+                                old,
+                                float(residual_shape[group, k]),
+                                float(residual_scale[group, k]),
+                            )
+                            + float(log_ndtr(old / prop_sd))
+                            - float(log_ndtr(new / prop_sd))
+                        )
+                        if math.isnan(log_alpha):
+                            raise ArithmeticError("residual variance MH acceptance ratio is NaN")
+                        u_acc = rng.random()
+                        if (u_acc == 0.0 and log_alpha > -math.inf) or (
+                            u_acc > 0.0 and math.log(u_acc) < min(0.0, log_alpha)
+                        ):
+                            current_ll = candidate_ll
+                            factor, logdet = cand_factor, cand_logdet
+                            cached_factors[k] = factor
+                            cached_logdets[k] = logdet
+                            cached_wx[k] = None
+                            cached_info[k] = None
+                            acceptance[random_group_count + group, k] += 1
+                        else:
+                            s_col[group] = old
+
+                log_likelihood += current_ll
                 likelihood_evaluations += 1
                 if effect_draws is not None and iteration >= warm:
                     sampled_effects = _sample_random_effects(
@@ -819,6 +967,7 @@ def fit_wfmm_coefficients(
                         s_chain,
                         k,
                         rng,
+                        eye_levels=eye_levels,
                     )
 
                     if (iteration - warm + 1) % thinning == 0:

@@ -6,7 +6,7 @@ from typing import cast
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._rounded_tte_likelihood import rounded_tte_log_probabilities
+from ._rounded_tte_likelihood import _rounded_tte_log_probabilities_unchecked
 from ._validation import FloatArray, finite, scalar
 from .bayesian_chi_square import BayesianChiSquare, bayesian_chi_square_discrete_cdf
 from .boin import _owned
@@ -288,8 +288,10 @@ def rounded_tte_bayesian_gof(
         nonlocal evaluations, work
         if evaluations >= evaluation_limit or work + n > work_limit:
             raise ArithmeticError("rounded-TTE likelihood budget exhausted")
+        if np.any(~np.isfinite(state)):
+            raise ValueError(f"coordinates must be a finite vector with length {dimension}")
         helper_work = [0]
-        log_mass, _, _ = rounded_tte_log_probabilities(
+        log_mass, _, _ = _rounded_tte_log_probabilities_unchecked(
             relative_lower,
             relative_upper,
             state,
@@ -339,7 +341,7 @@ def rounded_tte_bayesian_gof(
                 if work + n > work_limit:
                     raise ArithmeticError("rounded-TTE diagnostic work budget exhausted")
                 helper_work = [0]
-                _, left_log, right_log = rounded_tte_log_probabilities(
+                _, left_log, right_log = _rounded_tte_log_probabilities_unchecked(
                     relative_lower,
                     relative_upper,
                     flat[draw_index],

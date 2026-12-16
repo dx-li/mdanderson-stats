@@ -15,6 +15,7 @@ from typing import Literal, cast
 
 import numpy as np
 from numpy.typing import ArrayLike
+from scipy.stats import norm
 
 from ._cdflib import _freeze
 from ._validation import finite, scalar
@@ -307,23 +308,44 @@ def _multinomial_2d_pmf(dn: int, probs: np.ndarray) -> np.ndarray:
     return pmf
 
 
+def _build_2d_conv_matrix(oe1: int, oe2: int, pmf: np.ndarray) -> np.ndarray:
+    """Build dense 2D-convolution operator mapping (oe1, oe2) -> (oe1+de1-1, oe2+de2-1)."""
+    de1, de2 = pmf.shape
+    ne1, ne2 = oe1 + de1 - 1, oe2 + de2 - 1
+    mat = np.zeros((ne1 * ne2, oe1 * oe2), dtype=np.float64)
+    in_r = np.arange(oe1, dtype=np.int64)[:, None]
+    in_c = np.arange(oe2, dtype=np.int64)[None, :]
+    col_idx = (in_r * oe2 + in_c).ravel()
+    nz_u, nz_v = np.nonzero(pmf)
+    for u_val, v_val in zip(nz_u, nz_v, strict=True):
+        u, v = int(u_val), int(v_val)
+        row_idx = ((in_r + u) * ne2 + (in_c + v)).ravel()
+        mat[row_idx, col_idx] = float(pmf[u, v])
+    return mat
+
+
 def _convolve_paired_state(alive: np.ndarray, pmf_e: np.ndarray, pmf_c: np.ndarray) -> np.ndarray:
     """Advance 4D state tensor (x1_E, x2_E, x1_C, x2_C) by independent arm increments."""
     oe1, oe2, oc1, oc2 = alive.shape
     de1, de2 = pmf_e.shape
     dc1, dc2 = pmf_c.shape
-    mid = np.zeros((oe1 + de1 - 1, oe2 + de2 - 1, oc1, oc2), dtype=np.float64)
-    for u in range(de1):
-        for v in range(de2):
-            w = float(pmf_e[u, v])
-            if w != 0.0:
-                mid[u : u + oe1, v : v + oe2, :, :] += w * alive
-    out = np.zeros((oe1 + de1 - 1, oe2 + de2 - 1, oc1 + dc1 - 1, oc2 + dc2 - 1), dtype=np.float64)
-    for u in range(dc1):
-        for v in range(dc2):
-            w = float(pmf_c[u, v])
-            if w != 0.0:
-                out[:, :, u : u + oc1, v : v + oc2] += w * mid
+    ne1, ne2 = oe1 + de1 - 1, oe2 + de2 - 1
+    nc1, nc2 = oc1 + dc1 - 1, oc2 + dc2 - 1
+    if (ne1 * ne2) * (oe1 * oe2) <= 2_000_000 and (nc1 * nc2) * (oc1 * oc2) <= 2_000_000:
+        te = _build_2d_conv_matrix(oe1, oe2, pmf_e)
+        tc = _build_2d_conv_matrix(oc1, oc2, pmf_c)
+        out_2d = te @ alive.reshape(oe1 * oe2, oc1 * oc2) @ tc.T
+        return out_2d.reshape(ne1, ne2, nc1, nc2)
+    mid = np.zeros((ne1, ne2, oc1, oc2), dtype=np.float64)
+    nz_eu, nz_ev = np.nonzero(pmf_e)
+    for u_val, v_val in zip(nz_eu, nz_ev, strict=True):
+        u, v = int(u_val), int(v_val)
+        mid[u : u + oe1, v : v + oe2, :, :] += float(pmf_e[u, v]) * alive
+    out = np.zeros((ne1, ne2, nc1, nc2), dtype=np.float64)
+    nz_cu, nz_cv = np.nonzero(pmf_c)
+    for u_val, v_val in zip(nz_cu, nz_cv, strict=True):
+        u, v = int(u_val), int(v_val)
+        out[:, :, u : u + oc1, v : v + oc2] += float(pmf_c[u, v]) * mid
     return out
 
 
@@ -1223,24 +1245,48 @@ def calibrate_rbop2_paired(
 
     best_key: tuple[float, float, int, int] | None = None
     best_pair: tuple[int, int] | None = None
-    best_cutoffs: Rbop2ParametricCutoffs | None = None
+
+    totals = template.looks[:, 0] + template.looks[:, 1]
+    info = totals.astype(np.float64) / float(totals[-1])
+    sqrt_info_interim = np.sqrt(info[:-1]) if totals.size > 1 else np.empty(0, dtype=np.float64)
+    z_crits = norm.ppf(0.5 + lams / 2.0) if mode != "futility" else None
+    n_looks = totals.size
+    cal_p1, cal_p2 = _marginal_priors(cal_prior)
+    d1_kind, d2_kind = _endpoint_directions(ep)
+    ana_p1, ana_p2 = _marginal_priors(ana_prior) if n_priors == 2 else (cal_p1, cal_p2)
+    ones_prefix = np.ones(n_looks - 1, dtype=np.float64)
 
     for i, lam_val in enumerate(lams):
+        lam_f = float(lam_val)
+        if mode == "futility":
+            upper_base = np.ones(n_looks, dtype=np.float64)
+            upper_base[-1] = lam_f
+        else:
+            assert z_crits is not None
+            upper_base = np.empty(n_looks, dtype=np.float64)
+            if n_looks > 1:
+                upper_base[:-1] = 2.0 * norm.cdf(float(z_crits[i]) / sqrt_info_interim) - 1.0
+            upper_base[-1] = lam_f
+        upper_fut_only = np.empty(n_looks, dtype=np.float64)
+        upper_fut_only[:-1] = ones_prefix
+        upper_fut_only[-1] = lam_f
         for j, gamma_val in enumerate(gammas):
-            cutoffs = rbop2_parametric_cutoffs(
-                template.looks, lam=float(lam_val), gamma=float(gamma_val), monitoring=mode
+            lower = lam_f * np.power(info, float(gamma_val))
+            lower[-1] = lam_f
+            if mode == "futility":
+                upper = upper_base
+            else:
+                upper = upper_base.copy()
+                if n_looks > 1:
+                    upper[:-1] = np.clip(upper[:-1], lower[:-1], 1.0)
+            upper1 = upper if mode == "superiority_and_futility" else upper_fut_only
+            upper2 = upper_fut_only if (ep == "efficacy_toxicity" or mode == "futility") else upper
+            cd1 = Rbop2BinaryDesign(
+                template.looks, cal_p1, d1_kind, margins[0], lower, upper1, absolute_tolerance
             )
-            cal_design = rbop2_paired_design(
-                template.looks,
-                prior=cal_prior,
-                endpoint=ep,
-                margins=margins,
-                lower_cutoffs=cutoffs.lower_cutoffs,
-                upper_cutoffs=cutoffs.upper_cutoffs,
-                monitoring=mode,
-                absolute_tolerance=absolute_tolerance,
+            cd2 = Rbop2BinaryDesign(
+                template.looks, cal_p2, d2_kind, margins[1], lower, upper2, absolute_tolerance
             )
-            cd1, cd2 = cal_design.marginal_designs()
             ct1 = _fast_tables(cd1, *cal_surf1)
             ct2 = _fast_tables(cd2, *cal_surf2)
 
@@ -1255,8 +1301,8 @@ def calibrate_rbop2_paired(
                 t1, en0 = n_res[3], n_res[7] + n_res[8]
                 pwr, en1 = a_res[3], a_res[7] + a_res[8]
             else:
-                n_ex = cal_design._exact_oc_one(pe_null, pc, ct1, ct2, pmfs_null_e, pmfs_c)
-                a_ex = cal_design._exact_oc_one(pe_alt, pc, ct1, ct2, pmfs_alt_e, pmfs_c)
+                n_ex = template._exact_oc_one(pe_null, pc, ct1, ct2, pmfs_null_e, pmfs_c)
+                a_ex = template._exact_oc_one(pe_alt, pc, ct1, ct2, pmfs_alt_e, pmfs_c)
                 t1, en0 = n_ex[5], n_ex[8] + n_ex[9]
                 pwr, en1 = a_ex[5], a_ex[8] + a_ex[9]
 
@@ -1267,17 +1313,12 @@ def calibrate_rbop2_paired(
             if n_priors == 1:
                 ana_t1[i, j], ana_pwr[i, j], ana_en0[i, j], ana_en1[i, j] = t1, pwr, en0, en1
             else:
-                ana_design = rbop2_paired_design(
-                    template.looks,
-                    prior=ana_prior,
-                    endpoint=ep,
-                    margins=margins,
-                    lower_cutoffs=cutoffs.lower_cutoffs,
-                    upper_cutoffs=cutoffs.upper_cutoffs,
-                    monitoring=mode,
-                    absolute_tolerance=absolute_tolerance,
+                ad1 = Rbop2BinaryDesign(
+                    template.looks, ana_p1, d1_kind, margins[0], lower, upper1, absolute_tolerance
                 )
-                ad1, ad2 = ana_design.marginal_designs()
+                ad2 = Rbop2BinaryDesign(
+                    template.looks, ana_p2, d2_kind, margins[1], lower, upper2, absolute_tolerance
+                )
                 at1_tab = _fast_tables(ad1, *ana_surf1)
                 at2_tab = _fast_tables(ad2, *ana_surf2)
                 if cal_method == "monte_carlo":
@@ -1291,12 +1332,10 @@ def calibrate_rbop2_paired(
                     ana_t1[i, j], ana_en0[i, j] = an_res[3], an_res[7] + an_res[8]
                     ana_pwr[i, j], ana_en1[i, j] = aa_res[3], aa_res[7] + aa_res[8]
                 else:
-                    an_ex = ana_design._exact_oc_one(
+                    an_ex = template._exact_oc_one(
                         pe_null, pc, at1_tab, at2_tab, pmfs_null_e, pmfs_c
                     )
-                    aa_ex = ana_design._exact_oc_one(
-                        pe_alt, pc, at1_tab, at2_tab, pmfs_alt_e, pmfs_c
-                    )
+                    aa_ex = template._exact_oc_one(pe_alt, pc, at1_tab, at2_tab, pmfs_alt_e, pmfs_c)
                     ana_t1[i, j], ana_en0[i, j] = an_ex[5], an_ex[8] + an_ex[9]
                     ana_pwr[i, j], ana_en1[i, j] = aa_ex[5], aa_ex[8] + aa_ex[9]
 
@@ -1305,15 +1344,18 @@ def calibrate_rbop2_paired(
                 if best_key is None or candidate_key < best_key:
                     best_key = candidate_key
                     best_pair = (i, j)
-                    best_cutoffs = cutoffs
 
     selected_lam: float | None = None
     selected_gamma: float | None = None
+    best_cutoffs: Rbop2ParametricCutoffs | None = None
     selected_design: Rbop2PairedDesign | None = None
-    if best_pair is not None and best_cutoffs is not None:
+    if best_pair is not None:
         bi, bj = best_pair
         selected_lam = float(lams[bi])
         selected_gamma = float(gammas[bj])
+        best_cutoffs = rbop2_parametric_cutoffs(
+            template.looks, lam=selected_lam, gamma=selected_gamma, monitoring=mode
+        )
         selected_design = rbop2_paired_design(
             template.looks,
             prior=ana_prior,

@@ -62,6 +62,8 @@ def run_calendar_trial[D: InterimDecision, S](
     make_step: Callable[[float, int, D], S],
     minimum_pending_followup: float = 0,
     on_observed_events: Callable[[tuple[FloatArray, ...]], None] | None = None,
+    *,
+    record_steps: bool = True,
 ) -> CalendarTrial[S]:
     """Fixed-dose staggered cohorts with outcome and follow-up event scheduling."""
     gaps = finite(interarrival, "interarrival")
@@ -123,7 +125,8 @@ def run_calendar_trial[D: InterimDecision, S](
                     )
                     on_observed_events(observed_ages)
                 decision = decide(n, y, times, current, excluded)
-                steps.append(make_step(clock, current, decision))
+                if record_steps:
+                    steps.append(make_step(clock, current, decision))
                 excluded = decision.eliminated
                 if decision.action.startswith("suspend_"):
                     future = known_at[:total][pending]
@@ -162,15 +165,21 @@ def run_calendar_trial[D: InterimDecision, S](
             total += 1
     final_time = max(clock, float(known_at[:total].max()))
     final_y = np.bincount(assigned[:total][np.isfinite(events[:total])] - 1, minlength=levels)
-    selected = design.select_mtd(n, final_y, eliminated=excluded)
+    if type(design) is BOINDesign:
+        selected_dose, selected_eliminated = design._select_mtd_dose_only(
+            n, final_y, eliminated=excluded
+        )
+    else:
+        selected = design.select_mtd(n, final_y, eliminated=excluded)
+        selected_dose, selected_eliminated = selected.dose, selected.eliminated
     return CalendarTrial(
         _owned(enrolled[:total]),
         _owned(assigned[:total]),
         _owned(events[:total]),
         _owned(n),
         _owned(final_y),
-        selected.dose,
-        selected.eliminated,
+        selected_dose,
+        selected_eliminated,
         stop,
         final_time,
         paused,

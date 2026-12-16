@@ -37,6 +37,9 @@ verified equations.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import exp as _exp
+from math import log as _log
+from math import log1p as _log1p
 from typing import Literal
 
 import numpy as np
@@ -44,7 +47,8 @@ from scipy.integrate import quad
 from scipy.optimize import brentq, minimize_scalar
 from scipy.special import gamma
 
-from ._validation import scalar
+from ._validation import FloatArray, scalar
+from .beta_comparison import _GK21_X, _gk21_scalar_batch
 from .imom_prior import IMOMBinaryPrior
 
 RoundingPolicy = Literal["none", "nearest_0.01", "nearest_0.05"]
@@ -93,6 +97,14 @@ class IMOMShapeCalibration:
         return self.shape
 
 
+_UPPER_U_MIDS = np.array([0.25, 0.75], dtype=np.float64)
+_UPPER_U_HALFS = np.array([0.25, 0.25], dtype=np.float64)
+_UPPER_U_NODES = _UPPER_U_MIDS[:, None] + _UPPER_U_HALFS[:, None] * _GK21_X[None, :]  # (2, 21)
+_UPPER_X_NODES = (1.0 - _UPPER_U_NODES) / _UPPER_U_NODES
+_UPPER_JAC = 1.0 / (_UPPER_U_NODES * _UPPER_U_NODES)
+_UPPER_LOG1P_X = np.log1p(_UPPER_X_NODES)
+
+
 def _imom_mean_gap(prior: IMOMBinaryPrior) -> float:
     """Compute ``E_pi[p - p0]`` via exact transformed adaptive quadrature.
 
@@ -113,18 +125,21 @@ def _imom_mean_gap(prior: IMOMBinaryPrior) -> float:
     if c == 0.0:
         if k <= 0.5:
             raise ArithmeticError("iMOM prior mean cannot be represented at extreme truncation")
-        mean_gap = float(np.exp(half_log_tau) * gamma(1.0 - inv_2k))
+        mean_gap = float(_exp(half_log_tau) * gamma(1.0 - inv_2k))
     elif c < 1.0:
         # Substitute y = x + c = exp(s) on [c, 1] -> s in [k*logc, 0].
         # Combining half_log_tau inside the exponent prevents overflow when k < 0.5.
         s0 = k * logc
         breakpoints = [x for x in (-40.0, -10.0, -2.0) if s0 < x < 0.0]
+        one_minus_inv_2k = 1.0 - inv_2k
+        base_c = half_log_tau + c
+        base_u = half_log_tau - (1.0 - c)
 
         def lower_integrand(s: float) -> float:
-            return float(np.exp(half_log_tau + s * (1.0 - inv_2k) - np.exp(s) + c))
+            return _exp(base_c + s * one_minus_inv_2k - _exp(s))
 
         def upper_integrand(x: float) -> float:
-            return float(np.exp(half_log_tau - np.log1p(x) * inv_2k - (1.0 - c) - x))
+            return _exp(base_u - _log1p(x) * inv_2k - x)
 
         lower_val, lower_err = quad(
             lower_integrand,
@@ -149,7 +164,7 @@ def _imom_mean_gap(prior: IMOMBinaryPrior) -> float:
     else:
 
         def tail_integrand(x: float) -> float:
-            return float(np.exp(half_log_tau - np.log(c + x) * inv_2k - x))
+            return _exp(half_log_tau - _log(c + x) * inv_2k - x)
 
         val, err = quad(
             tail_integrand,
@@ -166,6 +181,140 @@ def _imom_mean_gap(prior: IMOMBinaryPrior) -> float:
     if not np.isfinite(mean_gap) or not 0.0 < mean_gap < 1.0 - prior.null_rate:
         raise ArithmeticError("iMOM prior mean lies outside its open support (null_rate, 1)")
     return mean_gap
+
+
+def _imom_ess_batch(p0: float, m: float, ks: FloatArray, ref: float) -> FloatArray:
+    """Vectorized Morita ESS over a 1D array of shape parameters k for fixed (p0, m)."""
+    n_k = ks.size
+    log_gap_m = _log(m - p0)
+    log1m_p0 = _log1p(-p0)
+    log_taus = 2.0 * log_gap_m + np.log1p(1.0 / (2.0 * ks)) / ks
+    half_log_taus = 0.5 * log_taus
+    inv_2ks = 1.0 / (2.0 * ks)
+    logcs = log_taus - 2.0 * log1m_p0
+    with np.errstate(over="ignore", under="ignore"):
+        cs = np.exp(ks * logcs)
+
+    mean_gaps = np.empty(n_k, dtype=np.float64)
+    fallback = np.zeros(n_k, dtype=bool)
+
+    # Case 1: c == 0
+    zero_c = cs == 0.0
+    if np.any(zero_c):
+        fallback |= zero_c
+
+    # Case 2: 0 < c < 1 — batch GK21 across all eligible k values simultaneously.
+    mid_c = (cs > 0.0) & (cs < 1.0)
+    if np.any(mid_c):
+        idx_mid = np.flatnonzero(mid_c)
+        k_m = ks[idx_mid]
+        hlt_m = half_log_taus[idx_mid]
+        i2k_m = inv_2ks[idx_mid]
+        c_m = cs[idx_mid]
+        s0_m = k_m * logcs[idx_mid]
+
+        # Upper integral on [0, inf) via 2 precomputed GK21 panels in u = 1/(1+x).
+        with np.errstate(over="ignore", under="ignore"):
+            fv_u = (
+                np.exp(
+                    (hlt_m - (1.0 - c_m))[:, None, None]
+                    - _UPPER_LOG1P_X[None, :, :] * i2k_m[:, None, None]
+                    - _UPPER_X_NODES[None, :, :]
+                )
+                * _UPPER_JAC[None, :, :]
+            )
+        u_vals, u_errs, _ = _gk21_scalar_batch(
+            fv_u.reshape(idx_mid.size * 2, 21), np.tile(_UPPER_U_HALFS, idx_mid.size)
+        )
+        u_val_sum = np.sum(u_vals.reshape(idx_mid.size, 2), axis=1)
+        u_err_sum = np.sum(u_errs.reshape(idx_mid.size, 2), axis=1)
+
+        # Lower integral on [s0, 0] with fixed breakpoints (-40, -10, -2) batched across all mid k.
+        seg_owner: list[int] = []
+        seg_a: list[float] = []
+        seg_b: list[float] = []
+        for local_i in range(idx_mid.size):
+            s0 = float(s0_m[local_i])
+            pts = [s0] + [bp for bp in (-40.0, -10.0, -2.0) if s0 < bp < 0.0] + [0.0]
+            for j in range(len(pts) - 1):
+                seg_owner.append(local_i)
+                seg_a.append(pts[j])
+                seg_b.append(pts[j + 1])
+        owner_arr = np.asarray(seg_owner, dtype=np.int64)
+        a_arr = np.asarray(seg_a, dtype=np.float64)
+        b_arr = np.asarray(seg_b, dtype=np.float64)
+        l_mids = 0.5 * (a_arr + b_arr)
+        l_halfs = 0.5 * (b_arr - a_arr)
+        s_nodes = l_mids[:, None] + l_halfs[:, None] * _GK21_X[None, :]
+        with np.errstate(over="ignore", under="ignore"):
+            fv_l = np.exp(
+                (hlt_m[owner_arr] + c_m[owner_arr])[:, None]
+                + s_nodes * (1.0 - i2k_m[owner_arr])[:, None]
+                - np.exp(s_nodes)
+            )
+        l_vals, l_errs, _ = _gk21_scalar_batch(fv_l, l_halfs)
+        l_val_sum = np.bincount(owner_arr, weights=l_vals, minlength=idx_mid.size)
+        l_err_sum = np.bincount(owner_arr, weights=l_errs, minlength=idx_mid.size)
+
+        tot_val = l_val_sum + u_val_sum
+        tot_err = l_err_sum + u_err_sum
+        good = (
+            np.isfinite(tot_val)
+            & (tot_val > 0.0)
+            & (tot_val < 1.0 - p0)
+            & (tot_err <= np.maximum(1e-11, np.abs(tot_val) * 1e-9))
+        )
+        mean_gaps[idx_mid[good]] = tot_val[good]
+        fallback[idx_mid[~good]] = True
+
+    # Case 3: c >= 1 — batch GK21 on [0, inf).
+    ge_c = cs >= 1.0
+    if np.any(ge_c):
+        idx_ge = np.flatnonzero(ge_c)
+        hlt_g = half_log_taus[idx_ge]
+        i2k_g = inv_2ks[idx_ge]
+        c_g = cs[idx_ge]
+        with np.errstate(over="ignore", under="ignore"):
+            fv_g = (
+                np.exp(
+                    hlt_g[:, None, None]
+                    - np.log(c_g[:, None, None] + _UPPER_X_NODES[None, :, :]) * i2k_g[:, None, None]
+                    - _UPPER_X_NODES[None, :, :]
+                )
+                * _UPPER_JAC[None, :, :]
+            )
+        g_vals, g_errs, _ = _gk21_scalar_batch(
+            fv_g.reshape(idx_ge.size * 2, 21), np.tile(_UPPER_U_HALFS, idx_ge.size)
+        )
+        tot_val = np.sum(g_vals.reshape(idx_ge.size, 2), axis=1)
+        tot_err = np.sum(g_errs.reshape(idx_ge.size, 2), axis=1)
+        good = (
+            np.isfinite(tot_val)
+            & (tot_val > 0.0)
+            & (tot_val < 1.0 - p0)
+            & (tot_err <= np.maximum(1e-11, np.abs(tot_val) * 1e-9))
+        )
+        mean_gaps[idx_ge[good]] = tot_val[good]
+        fallback[idx_ge[~good]] = True
+
+    for idx_val in np.flatnonzero(fallback):
+        idx = int(idx_val)
+        mean_gaps[idx] = _imom_mean_gap(IMOMBinaryPrior(p0, m, float(ks[idx])))
+
+    mu = p0 + mean_gaps
+    if np.any(~np.isfinite(mu)) or np.any((mu <= p0) | (mu >= 1.0)):
+        raise ArithmeticError("iMOM prior mean lies outside its open support (null_rate, 1)")
+    with np.errstate(over="ignore", under="ignore"):
+        z = np.exp(ks * (log_taus - 2.0 * np.log(mean_gaps)))
+        prior_info = (2.0 * ks + 1.0) * (2.0 * ks * z - 1.0) / (mean_gaps * mean_gaps)
+        a0 = ref * mu
+        b0 = ref * (1.0 - mu)
+        ref_info = (a0 - 1.0) / (mu * mu) + (b0 - 1.0) / ((1.0 - mu) ** 2)
+        fisher_info = 1.0 / (mu * (1.0 - mu))
+        ess = (prior_info - ref_info) / fisher_info
+    if np.any(~np.isfinite(ess)):
+        raise ArithmeticError("Morita ESS quantities cannot be represented in float64")
+    return ess
 
 
 def imom_prior_mean(prior: IMOMBinaryPrior) -> float:
@@ -337,7 +486,7 @@ def calibrate_imom_shape(
 
     # Locate the strictly increasing (concentrating) branch over [lo, hi].
     grid = np.geomspace(lo, hi, 48)
-    grid_vals = np.array([eval_ess(float(k)) for k in grid], dtype=np.float64)
+    grid_vals = _imom_ess_batch(p0, m, grid, ref)
     min_idx = int(np.argmin(grid_vals))
 
     if min_idx > 0:

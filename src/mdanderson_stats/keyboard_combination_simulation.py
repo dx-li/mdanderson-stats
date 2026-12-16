@@ -17,7 +17,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._validation import FloatArray, count, finite
 from .boin import _owned
-from .keyboard_combination import KeyboardCombDesign
+from .keyboard_combination import KeyboardCombDesign, _biviso
 
 Pair = tuple[int, int]
 
@@ -126,6 +126,71 @@ def simulate_keyboard_combination(
     reasons = np.full(repetitions, "max_cohorts", dtype="U32")
     current = [start] * repetitions
     active = np.ones(repetitions, dtype=bool)
+    use_fast = type(design) is KeyboardCombDesign
+    rows_n, cols_n = shape
+    if use_fast:
+        max_n = nc * size
+        # Precompute 1..max_n cutoffs and safety thresholds once for the simulation.
+        esc_arr = np.empty(max_n + 1, dtype=np.int64)
+        deesc_arr = np.empty(max_n + 1, dtype=np.int64)
+        elim_arr = np.empty(max_n + 1, dtype=np.int64)
+        stop_arr = np.empty(max_n + 1, dtype=np.int64)
+        for n_val in range(1, max_n + 1):
+            e_c, d_c, el_c = design._cutoffs(n_val)
+            esc_arr[n_val] = e_c
+            deesc_arr[n_val] = d_c
+            elim_arr[n_val] = el_c
+            if design.extra_safe and n_val >= 3:
+                ov = design._overdose_lookup(
+                    np.full(n_val + 1, float(n_val)), np.arange(n_val + 1, dtype=float), prior=1.0
+                )
+                unsafe = np.flatnonzero(ov > design.cutoff_eli - design.safety_offset)
+                stop_arr[n_val] = int(unsafe[0]) if unsafe.size else n_val + 1
+            else:
+                stop_arr[n_val] = el_c
+        algo = design.movement_algorithm
+        early_stop = design.early_stop_patients
+        extra_safe = design.extra_safe
+        lo_key = design.target - design.margin_left
+        hi_key = design.target + design.margin_right
+        from scipy.special import betainc as _betainc
+        from scipy.special import betaincc as _betaincc
+
+        score_cache = design._neighbor_score_cache
+        paper_cache = design._paper_mass_cache
+
+        def _score_key1(nij: int, yij: int) -> float:
+            key = (nij, yij)
+            val = score_cache.get(key)
+            if val is None:
+                a, b = yij + 0.5, nij - yij + 0.5
+                cdf_hi = _betainc(a, b, hi_key)
+                val = float(
+                    cdf_hi - _betainc(a, b, lo_key)
+                    if cdf_hi <= 0.5
+                    else _betaincc(a, b, lo_key) - _betaincc(a, b, hi_key)
+                )
+                score_cache[key] = val
+            return val + nij * 0.0005
+
+        def _mass_paper(nij: int, yij: int) -> float:
+            key = (nij, yij)
+            val = paper_cache.get(key)
+            if val is None:
+                a, b = yij + 1.0, nij - yij + 1.0
+                cdf_hi = float(_betainc(a, b, hi_key))
+                cdf_lo = float(_betainc(a, b, lo_key))
+                val = (
+                    cdf_hi - cdf_lo
+                    if cdf_hi <= 0.5
+                    else float(_betaincc(a, b, lo_key) - _betaincc(a, b, hi_key))
+                )
+                if not np.isfinite(val):
+                    raise ArithmeticError("paper Keyboard neighbor posterior mass is not finite")
+                val = max(0.0, val)
+                paper_cache[key] = val
+            return val
+
     for _ in range(nc):
         rows = np.flatnonzero(active)
         if rows.size == 0:
@@ -135,7 +200,126 @@ def simulate_keyboard_combination(
         events = generator.binomial(size, probability)
         patients[rows, coords[:, 0], coords[:, 1]] += size
         toxicities[rows, coords[:, 0], coords[:, 1]] += events
-        for trial_index in rows:
+        for trial_index_val in rows:
+            trial_index = int(trial_index_val)
+            if use_fast:
+                cur_pair = current[trial_index]
+                i, j = cur_pair[0] - 1, cur_pair[1] - 1
+                p_mat = patients[trial_index]
+                y_mat = toxicities[trial_index]
+                state = eliminated[trial_index]
+                nij = int(p_mat[i, j])
+                yij = int(y_mat[i, j])
+                elim_here = int(elim_arr[nij])
+                if nij >= 3:
+                    if yij >= elim_here:
+                        state[i:, j:] = True
+                    if extra_safe and i == 0 and j == 0 and yij >= int(stop_arr[nij]):
+                        state[:, :] = True
+                if state[0, 0]:
+                    reasons[trial_index] = "stop_safety"
+                    active[trial_index] = False
+                    continue
+                if early_stop is not None and nij >= early_stop:
+                    reasons[trial_index] = "stop_precision"
+                    active[trial_index] = False
+                    continue
+                move = 1 if yij <= int(esc_arr[nij]) else -1 if yij >= int(deesc_arr[nij]) else 0
+                if state[i, j] or yij >= elim_here:
+                    move = -1
+                if algo == "key1":
+                    scored: list[tuple[float, tuple[int, int]]] = []
+                    if move > 0:
+                        if i + 1 < rows_n and not state[i + 1, j]:
+                            scored.append(
+                                (
+                                    _score_key1(int(p_mat[i + 1, j]), int(y_mat[i + 1, j])),
+                                    (i + 1, j),
+                                )
+                            )
+                        if j + 1 < cols_n and not state[i, j + 1]:
+                            scored.append(
+                                (
+                                    _score_key1(int(p_mat[i, j + 1]), int(y_mat[i, j + 1])),
+                                    (i, j + 1),
+                                )
+                            )
+                    elif move < 0:
+                        if i > 0 and not state[i - 1, j]:
+                            scored.append(
+                                (
+                                    _score_key1(int(p_mat[i - 1, j]), int(y_mat[i - 1, j])),
+                                    (i - 1, j),
+                                )
+                            )
+                        if j > 0 and not state[i, j - 1]:
+                            scored.append(
+                                (
+                                    _score_key1(int(p_mat[i, j - 1]), int(y_mat[i, j - 1])),
+                                    (i, j - 1),
+                                )
+                            )
+                    if scored:
+                        if len(scored) == 1:
+                            generator.integers(1)
+                            nz = scored[0][1]
+                        else:
+                            s0, c0 = scored[0]
+                            s1, c1 = scored[1]
+                            if s0 > s1:
+                                generator.integers(1)
+                                nz = c0
+                            elif s1 > s0:
+                                generator.integers(1)
+                                nz = c1
+                            else:
+                                nz = c0 if int(generator.integers(2)) == 0 else c1
+                        current[trial_index] = (nz[0] + 1, nz[1] + 1)
+                    elif state[i, j]:
+                        reasons[trial_index] = "stop_safety"
+                        active[trial_index] = False
+                    continue
+                # key2, key3, key4
+                cand_coords: tuple[tuple[int, int], ...]
+                if move > 0:
+                    cand_coords = (
+                        ((i + 1, j), (i, j + 1), (i + 1, j + 1))
+                        if algo == "key3"
+                        else ((i + 1, j), (i, j + 1))
+                    )
+                elif move < 0:
+                    cand_coords = (
+                        ((i - 1, j), (i, j - 1))
+                        if algo == "key4"
+                        else ((i - 1, j), (i, j - 1), (i - 1, j - 1))
+                    )
+                else:
+                    cand_coords = ()
+                c_doses: list[Pair] = []
+                c_masses: list[float] = []
+                for a_c, b_c in cand_coords:
+                    if 0 <= a_c < rows_n and 0 <= b_c < cols_n and not state[a_c, b_c]:
+                        c_doses.append((a_c + 1, b_c + 1))
+                        c_masses.append(_mass_paper(int(p_mat[a_c, b_c]), int(y_mat[a_c, b_c])))
+                if c_masses:
+                    masses_arr = np.asarray(c_masses, dtype=np.float64)
+                    if algo == "key4":
+                        probs = design._normalized_candidate_weights(masses_arr)
+                        sel = int(generator.choice(len(c_doses), p=probs))
+                    else:
+                        max_m = float(np.max(masses_arr))
+                        if max_m <= 0.0:
+                            raise ArithmeticError(
+                                "paper Keyboard candidate posterior masses have zero total"
+                            )
+                        top = np.flatnonzero(masses_arr == max_m)
+                        sel = int(generator.choice(top))
+                    current[trial_index] = c_doses[sel]
+                elif state[i, j]:
+                    reasons[trial_index] = "stop_safety"
+                    active[trial_index] = False
+                continue
+
             decision = design.next_dose(
                 patients[trial_index],
                 toxicities[trial_index],
@@ -156,7 +340,34 @@ def simulate_keyboard_combination(
             else:
                 current[trial_index] = next_pair
 
+    tie_break = 1e-5 * (np.indices(shape).sum(axis=0) + 2)
+    target_val = design.target
     for trial in range(repetitions):
+        if use_fast:
+            n_mat = patients[trial]
+            y_mat = toxicities[trial]
+            state_f = eliminated[trial].copy()
+            for r in range(rows_n):
+                for c in range(cols_n):
+                    nrc = int(n_mat[r, c])
+                    if nrc >= 3 and int(y_mat[r, c]) >= int(elim_arr[nrc]):
+                        state_f[r:, c] = True
+                        state_f[r, c:] = True
+                        break
+            n00 = int(n_mat[0, 0])
+            if extra_safe and n00 >= 3 and int(y_mat[0, 0]) >= int(stop_arr[n00]):
+                state_f[:, :] = True
+            if state_f[0, 0]:
+                continue
+            admissible = (n_mat > 0) & ~state_f
+            if not np.any(admissible):
+                continue
+            n_float = n_mat.astype(np.float64)
+            fitted = _biviso((y_mat + 0.05) / (n_float + 0.1), n_float + 0.1)
+            ranking = np.where(admissible, np.abs(fitted + tie_break - target_val), np.inf)
+            col, row = np.unravel_index(np.argmin(ranking.T), ranking.T.shape)
+            selected[trial] = (int(row + 1), int(col + 1))
+            continue
         result = design.select_mtd(patients[trial], toxicities[trial], eliminated=eliminated[trial])
         chosen = _decision_pair(result.dose, *shape)
         if chosen is not None:

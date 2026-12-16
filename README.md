@@ -42,8 +42,19 @@ retains its [upstream terms](THIRD_PARTY_NOTICES.md), including commercial-use
 conditions for some legacy routines; the complete distribution is mixed-license.
 
 The implementation uses NumPy broadcasting and compiled SciPy numerical kernels.
-Numba will be considered for measured simulation bottlenecks. This is an independent
-project and is not an MD Anderson release.
+See the [performance guide](docs/performance.md) for profiled hotspots and verified
+speedups across BMA-CRM, rBOP2, BOIN/Keyboard/TITE simulations, rounded TTE GOF,
+and WFMM. Core statistical and trial-conduct invariants (BOIN monotonicity and
+overdose elimination, weighted PAVA isotonic optimality, rBOP2 stopping endpoints,
+CondiS censoring/leakage bounds, and Beta/Dirichlet conjugate ESS) are formally
+verified with zero `sorry` in Lean 4 under
+[docs/lean-formalizations.md](docs/lean-formalizations.md). For researchers and
+AI agents, the package ships an agent-native CLI (`mda-stats` / `mdanderson-stats`),
+22 JSON-Schema-typed workflows, SHA-256 verifiable research artifact bundles, a
+zero-dependency stdio MCP server (`mda-stats mcp`), and an installable Agent Skill
+([docs/agent-native.md](docs/agent-native.md),
+[skills/mdanderson-stats/SKILL.md](skills/mdanderson-stats/SKILL.md)). This is an
+independent project and is not an MD Anderson release.
 
 [MDS-HOPE](docs/mds-hope.md) implements the recovered published Cox score,
 predictor contributions, reference-profile hazard ratios and the published

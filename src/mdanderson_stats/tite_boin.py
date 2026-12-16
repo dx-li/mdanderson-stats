@@ -8,7 +8,6 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._validation import FloatArray, count, finite, scalar
 from .boin import BOINDesign, _owned
-from .tite_keyboard import toxicity_followup_weights
 
 
 @dataclass(frozen=True)
@@ -19,6 +18,43 @@ class TITEBOINEstimate:
     escalate_stft: FloatArray
     deescalate_stft: FloatArray
     move: NDArray[np.int64]
+
+
+def _is_scalar_input(value: ArrayLike) -> bool:
+    return isinstance(value, (int, float, np.number)) or (
+        isinstance(value, np.ndarray) and value.ndim == 0
+    )
+
+
+def _scalar_move(
+    design: BOINDesign, n: float, y: float, c: float, follow: float
+) -> tuple[float, float, float, float, float, int]:
+    observed = n - c
+    alpha = design.target * 0.5
+    odds = (y + alpha) / (observed - y + 1.0 - alpha)
+    posterior = (y + alpha) / (observed + 1.0)
+    imputed = y + odds * (c - follow)
+    rate = imputed / n
+    observed_rate = y / n
+    le = design.escalation_boundary
+    ld = design.deescalation_boundary
+    escalation = c - (n * le - y) / odds if observed_rate < design.target else float("inf")
+    deescalation = c - (n * ld - y) / odds if observed_rate > design.target else float("-inf")
+    if observed_rate < design.target and rate <= le:
+        move = 1
+    elif observed_rate > design.target and rate >= ld:
+        move = -1
+    else:
+        move = 0
+    if design.stay_at_one_of_three and n == 3.0 and y == 1.0 and c == 0.0:
+        move = 0
+        escalation = float("inf")
+        deescalation = float("-inf")
+    if design.deescalate_at_two_of_six and n == 6.0 and y == 2.0:
+        move = -1
+        escalation = float("inf")
+        deescalation = float("inf")
+    return posterior, imputed, rate, escalation, deescalation, move
 
 
 def tite_boin_estimate(
@@ -36,6 +72,41 @@ def tite_boin_estimate(
     """
     if not isinstance(design, BOINDesign):
         raise ValueError("design must be a BOINDesign")
+    if (
+        _is_scalar_input(patients)
+        and _is_scalar_input(toxicities)
+        and _is_scalar_input(pending)
+        and _is_scalar_input(stft)
+    ):
+        nf = scalar(patients, "patients")  # type: ignore[arg-type]
+        yf = scalar(toxicities, "toxicities")  # type: ignore[arg-type]
+        cf = scalar(pending, "pending")  # type: ignore[arg-type]
+        ff = scalar(stft, "stft")  # type: ignore[arg-type]
+        if (
+            nf < 0
+            or nf != int(nf)
+            or yf < 0
+            or yf != int(yf)
+            or cf < 0
+            or cf != int(cf)
+            or nf < 1
+            or nf > 200
+            or yf + cf > nf
+            or ff < 0
+            or ff > cf
+        ):
+            raise ValueError(
+                "require 1..200 enrolled, toxicity+pending <= enrolled and 0<=STFT<=pending"
+            )
+        s_post, s_imp, s_rate, s_esc, s_deesc, s_move = _scalar_move(design, nf, yf, cf, ff)
+        return TITEBOINEstimate(
+            _owned(np.asarray(s_post, dtype=np.float64)),
+            _owned(np.asarray(s_imp, dtype=np.float64)),
+            _owned(np.asarray(s_rate, dtype=np.float64)),
+            _owned(np.asarray(s_esc, dtype=np.float64)),
+            _owned(np.asarray(s_deesc, dtype=np.float64)),
+            _owned(np.asarray(s_move, dtype=np.int64)),
+        )
     n, y, c, follow = np.broadcast_arrays(
         count(patients, "patients"),
         count(toxicities, "toxicities"),
@@ -124,20 +195,40 @@ def tite_boin_decision(
         raise ValueError(
             "require treated current dose, <=200 patients and a follow-up vector per dose"
         )
+    prior_trimester: FloatArray | None = None
+    if trimester_probabilities is not None:
+        prior_raw = finite(trimester_probabilities, "trimester_probabilities")
+        if (
+            prior_raw.shape != (3,)
+            or np.any(prior_raw < 0)
+            or not np.isclose(prior_raw.sum(), 1, rtol=0, atol=1e-14)
+        ):
+            raise ValueError(
+                "trimester_probabilities must contain three nonnegative masses summing to 1"
+            )
+        prior_trimester = prior_raw / prior_raw.sum()
     pending = np.zeros(len(n), dtype=np.int64)
     stft = np.zeros(len(n))
     shortest = 1.0
+    trimester_idx = np.arange(3, dtype=np.float64)
     for level, times in enumerate(pending_followup):
-        times = finite(times, "pending_followup")
-        if times.ndim != 1 or np.any(times >= duration) or times.size > n[level] - y[level]:
+        times_arr = finite(times, "pending_followup")
+        if times_arr.ndim != 1:
             raise ValueError("invalid pending count or follow-up outside [0,window)")
-        weights = toxicity_followup_weights(
-            times, duration, trimester_probabilities=trimester_probabilities
-        )
-        pending[level] = times.size
-        stft[level] = weights.sum()
-        if level == j and times.size:
-            shortest = float(times.min() / duration)
+        sz = times_arr.size
+        if sz == 0:
+            continue
+        if sz > n[level] - y[level] or np.any((times_arr < 0) | (times_arr >= duration)):
+            raise ValueError("invalid pending count or follow-up outside [0,window)")
+        pending[level] = sz
+        if prior_trimester is None:
+            stft[level] = float(np.sum(times_arr / duration))
+        else:
+            frac = times_arr / duration
+            covered = np.clip(3.0 * frac[:, None] - trimester_idx, 0.0, 1.0)
+            stft[level] = float(np.sum(covered @ prior_trimester))
+        if level == j:
+            shortest = float(times_arr.min() / duration)
     estimate = tite_boin_estimate(design, n[j], y[j], pending[j], stft[j])
     next_j = max(0, min(j + int(estimate.move), len(n) - 1))
     if excluded[next_j]:

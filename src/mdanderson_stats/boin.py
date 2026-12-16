@@ -105,6 +105,10 @@ class BOINDesign:
     early_stop_patients: int | None = None
     escalation_boundary: float = field(init=False)
     deescalation_boundary: float = field(init=False)
+    _overdose_cache: dict[int, FloatArray] = field(init=False, repr=False, compare=False)
+    _boundary_cache: dict[int, tuple[NDArray[np.int64], ...]] = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         target = scalar(self.target, "target")
@@ -149,6 +153,8 @@ class BOINDesign:
             ("deescalation_boundary", ld),
         ):
             object.__setattr__(self, name, float(value))
+        object.__setattr__(self, "_overdose_cache", {})
+        object.__setattr__(self, "_boundary_cache", {})
 
     @classmethod
     def from_boundaries(
@@ -204,12 +210,40 @@ class BOINDesign:
             low = np.where(active & ~unsafe, middle, low)
         return np.where(n >= 3, high, n + 1)
 
-    def boundary_table(self, max_patients: int = 30) -> BOINBoundaryTable:
-        """Rows 1..max_patients. A safety cutoff n+1 means no possible elimination."""
-        maximum = scalar(max_patients, "max_patients")
-        if maximum != int(maximum) or not 1 <= maximum <= 100_000:
-            raise ValueError("max_patients must be an integer in [1,100000]")
-        n = np.arange(1, int(maximum) + 1)
+    def _overdose_lookup(self, n: FloatArray, y: FloatArray) -> FloatArray:
+        """Cached exact Beta(y+1, n-y+1) overdose probability Pr(p > target | n, y)."""
+        cache = self._overdose_cache
+        n_int = n.astype(np.int64)
+        y_int = y.astype(np.int64)
+        if np.any(n_int > 1000):
+            return np.asarray(betaincc(y + 1, n - y + 1, self.target), dtype=np.float64)
+        out = np.empty(n.shape, dtype=np.float64)
+        flat_n = n_int.ravel()
+        flat_y = y_int.ravel()
+        flat_out = out.ravel()
+        target = self.target
+        for idx in range(flat_n.size):
+            ni = int(flat_n[idx])
+            row = cache.get(ni)
+            if row is None:
+                ys = np.arange(ni + 1, dtype=np.float64)
+                row = np.asarray(betaincc(ys + 1.0, ni - ys + 1.0, target), dtype=np.float64)
+                cache[ni] = row
+            flat_out[idx] = row[int(flat_y[idx])]
+        return out
+
+    def _boundary_arrays(self, maximum: int) -> tuple[NDArray[np.int64], ...]:
+        """Return cached read-only (n, escalate, deescalate, eliminate, stop) up to maximum."""
+        cache = self._boundary_cache
+        if cache:
+            cached_max = next(iter(cache))
+            if cached_max >= maximum:
+                arrays = cache[cached_max]
+                if cached_max == maximum:
+                    return arrays
+                return tuple(arr[:maximum] for arr in arrays)
+        grow = max(maximum, 30) if maximum <= 200 else maximum
+        n = np.arange(1, grow + 1, dtype=np.int64)
         escalate = np.floor(n * self.escalation_boundary).astype(np.int64)
         deescalate = np.ceil(n * self.deescalation_boundary).astype(np.int64)
         # Multiplication can cross an integer by one ulp (e.g. .58 * 50).
@@ -228,7 +262,20 @@ class BOINDesign:
             if self.extra_safe
             else eliminate
         )
-        return BOINBoundaryTable(*[_owned(v) for v in (n, escalate, deescalate, eliminate, stop)])
+        frozen = tuple(_owned(v) for v in (n, escalate, deescalate, eliminate, stop))
+        cache.clear()
+        cache[grow] = frozen
+        if grow == maximum:
+            return frozen
+        return tuple(arr[:maximum] for arr in frozen)
+
+    def boundary_table(self, max_patients: int = 30) -> BOINBoundaryTable:
+        """Rows 1..max_patients. A safety cutoff n+1 means no possible elimination."""
+        maximum = scalar(max_patients, "max_patients")
+        if maximum != int(maximum) or not 1 <= maximum <= 100_000:
+            raise ValueError("max_patients must be an integer in [1,100000]")
+        arrays = self._boundary_arrays(int(maximum))
+        return BOINBoundaryTable(*[_owned(v) for v in arrays])
 
     def _state(
         self, patients: ArrayLike, toxicities: ArrayLike, eliminated: ArrayLike | None
@@ -248,7 +295,7 @@ class BOINDesign:
             if prior.shape != n.shape or prior.dtype != np.bool_:
                 raise ValueError("eliminated must be a matching boolean vector")
             excluded |= prior
-        posterior = betaincc(y + 1, n - y + 1, self.target)
+        posterior = self._overdose_lookup(n, y)
         excluded |= (n >= 3) & (posterior > self.elimination_probability)
         if (
             self.extra_safe
@@ -257,7 +304,7 @@ class BOINDesign:
         ):
             excluded[0] = True
         excluded = np.maximum.accumulate(excluded)
-        return n, y, excluded, np.asarray(posterior)
+        return n, y, excluded, posterior
 
     def next_dose(
         self,
@@ -362,3 +409,29 @@ class BOINDesign:
             _owned(report_overdose),
             _owned(safety),
         )
+
+    def _select_mtd_dose_only(
+        self, patients: ArrayLike, toxicities: ArrayLike, *, eliminated: ArrayLike | None = None
+    ) -> tuple[int | None, NDArray[np.bool_]]:
+        """Fast selection returning only (dose, eliminated) for calendar simulations."""
+        n, y, excluded, _ = self._state(patients, toxicities, eliminated)
+        admissible = (n > 0) & ~excluded
+        chosen = None
+        if np.any(admissible):
+            na = n[admissible]
+            ya = y[admissible]
+            mean_a = (ya + 0.05) / (na + 0.1)
+            var_a = (ya + 0.05) * (na - ya + 0.05) / ((na + 0.1) ** 2 * (na + 1.1))
+            sel_a = isotonic_regression(mean_a, weights=1.0 / var_a).x
+            indices = np.flatnonzero(admissible)
+            if self.bound_mtd:
+                keep = sel_a <= self.deescalation_boundary
+                indices = indices[keep]
+                sel_a = sel_a[keep]
+            if indices.size:
+                distance = np.abs(sel_a - self.target)
+                tied_mask = np.isclose(distance, distance.min(), rtol=0, atol=1e-14)
+                tied_sel = sel_a[tied_mask]
+                tied_idx = indices[tied_mask]
+                chosen = int(tied_idx[-1] if np.all(tied_sel < self.target) else tied_idx[0]) + 1
+        return chosen, _owned(excluded)

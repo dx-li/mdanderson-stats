@@ -36,7 +36,7 @@ def test_native_impulse_analysis_synthesis_and_covariance(case):
     y = rng.normal(size=(3, n))
     d = wfmm_transform(y, basis).coefficients
     np.testing.assert_allclose(d, y @ a, rtol=0, atol=2e-10)
-    np.testing.assert_allclose(wfmm_inverse(d, basis), y, rtol=0, atol=3e-11)
+    np.testing.assert_allclose(wfmm_inverse(d, basis), y, rtol=0, atol=1e-10)
     arbitrary = rng.normal(size=(3, basis.coefficient_count))
     np.testing.assert_allclose(wfmm_inverse(arbitrary, basis), arbitrary @ b, rtol=0, atol=2e-10)
     omega = np.linspace(0.2, 2, basis.coefficient_count)

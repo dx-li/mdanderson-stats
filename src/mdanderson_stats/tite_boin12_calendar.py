@@ -22,6 +22,7 @@ from .boin12 import BOIN12Design, BOIN12Selection
 from .tite_boin12 import (
     TITEBOIN12Decision,
     _readonly,
+    _tite_boin12_decision_core,
     tite_boin12_decision,
     tite_boin12_select_obd,
 )
@@ -229,7 +230,68 @@ def _pending_deadlines(
     return np.asarray(deadlines, dtype=float)
 
 
-def run_tite_boin12_calendar_trial(
+def _histories_vec(
+    now: float,
+    enrolled: FloatArray,
+    tox_delays: FloatArray,
+    eff_delays: FloatArray,
+    tox_end: FloatArray,
+    eff_end: FloatArray,
+    tox_event_time: FloatArray,
+    eff_event_time: FloatArray,
+    tox_window: float,
+    eff_window: float,
+    tox_window_prev: float,
+    eff_window_prev: float,
+) -> tuple[IntArray, IntArray, FloatArray, FloatArray]:
+    elapsed = np.maximum(now - enrolled, 0.0)
+
+    tox_event = now >= tox_event_time
+    tox_complete = (~tox_event) & (now >= tox_end)
+    tox = np.where(tox_event, 1, np.where(tox_complete, 0, -1)).astype(np.int64)
+    tox_follow = np.where(
+        tox_event,
+        tox_delays,
+        np.where(tox_complete, tox_window, np.minimum(elapsed, tox_window_prev)),
+    )
+
+    eff_event = now >= eff_event_time
+    eff_complete = (~eff_event) & (now >= eff_end)
+    eff = np.where(eff_event, 1, np.where(eff_complete, 0, -1)).astype(np.int64)
+    eff_follow = np.where(
+        eff_event,
+        eff_delays,
+        np.where(eff_complete, eff_window, np.minimum(elapsed, eff_window_prev)),
+    )
+    return tox, eff, tox_follow, eff_follow
+
+
+def _pending_next_look(
+    look: float,
+    tox: IntArray,
+    eff: IntArray,
+    tox_deadline: FloatArray,
+    eff_deadline: FloatArray,
+) -> float:
+    best = float("inf")
+    t_pend = tox < 0
+    if np.any(t_pend):
+        td = tox_deadline[t_pend]
+        fut = td[td > look]
+        if fut.size:
+            best = min(best, float(np.min(fut)))
+    e_pend = eff < 0
+    if np.any(e_pend):
+        ed = eff_deadline[e_pend]
+        fut = ed[ed > look]
+        if fut.size:
+            best = min(best, float(np.min(fut)))
+    if not np.isfinite(best):
+        raise RuntimeError("suspension has no future endpoint ascertainment")
+    return best
+
+
+def _run_tite_boin12_calendar_trial_impl(
     design: BOIN12Design,
     interarrival_gaps: ArrayLike,
     toxicity_delay_tape: ArrayLike,
@@ -251,6 +313,7 @@ def run_tite_boin12_calendar_trial(
     max_pending_toxicity: float = 0.5,
     max_pending_efficacy: float = 0.5,
     run_in_3plus3: bool = False,
+    record_steps: bool = True,
 ) -> TITEBOIN12CalendarTrial:
     """Replay one AL- or BDA-guided TITE-BOIN12 trial.
 
@@ -408,87 +471,142 @@ def run_tite_boin12_calendar_trial(
         if patient_index and patient_index % size == 0:
             calendar = _advance(calendar, lag, "decision-lag patient time")
 
-    enrolled: list[float] = []
-    assigned: list[int] = []
-    tox_delays: list[float] = []
-    eff_delays: list[float] = []
+    enrolled = np.empty(n_possible, dtype=np.float64)
+    assigned = np.empty(n_possible, dtype=np.int64)
+    tox_delays = np.empty(n_possible, dtype=np.float64)
+    eff_delays = np.empty(n_possible, dtype=np.float64)
+    tox_end = np.empty(n_possible, dtype=np.float64)
+    eff_end = np.empty(n_possible, dtype=np.float64)
+    tox_event_time = np.empty(n_possible, dtype=np.float64)
+    eff_event_time = np.empty(n_possible, dtype=np.float64)
+    tox_deadline = np.empty(n_possible, dtype=np.float64)
+    eff_deadline = np.empty(n_possible, dtype=np.float64)
+    tw_prev = float(np.nextafter(tw, 0.0))
+    ew_prev = float(np.nextafter(ew, 0.0))
+    n_enrolled = 0
     steps: list[TITEBOIN12CalendarStep] = []
     excluded = np.zeros(levels, dtype=bool)
     current = start
     stop_reason = "maximum_cohorts"
     accrual_stop = float(gaps[0])
+    ct_val = float(design.toxicity_cutoff)
+    ce_val = float(design.efficacy_cutoff)
+    run_in_flag = bool(run_in_3plus3)
 
     for cohort_index in range(cohort_count):
         first_patient = cohort_index * size
         if cohort_index:
-            look = _advance(enrolled[-1], float(gaps[first_patient]), "candidate cohort look")
-            if look < enrolled[-1] or not np.isfinite(look):
+            look = _advance(
+                float(enrolled[n_enrolled - 1]),
+                float(gaps[first_patient]),
+                "candidate cohort look",
+            )
+            if look < float(enrolled[n_enrolled - 1]) or not np.isfinite(look):
                 raise ArithmeticError("cohort look time is not representable")
+            doses_view = assigned[:n_enrolled]
+            enr_view = enrolled[:n_enrolled]
+            td_view = tox_delays[:n_enrolled]
+            ed_view = eff_delays[:n_enrolled]
+            te_view = tox_end[:n_enrolled]
+            ee_view = eff_end[:n_enrolled]
+            tev_view = tox_event_time[:n_enrolled]
+            eev_view = eff_event_time[:n_enrolled]
+            tdl_view = tox_deadline[:n_enrolled]
+            edl_view = eff_deadline[:n_enrolled]
             while True:
-                tox, eff, tox_follow, eff_follow = _histories(
-                    look, enrolled, tox_delays, eff_delays, tw, ew
+                tox, eff, tox_follow, eff_follow = _histories_vec(
+                    look,
+                    enr_view,
+                    td_view,
+                    ed_view,
+                    te_view,
+                    ee_view,
+                    tev_view,
+                    eev_view,
+                    tw,
+                    ew,
+                    tw_prev,
+                    ew_prev,
                 )
-                doses = np.asarray(assigned, dtype=np.int64)
-                decision: TITEBOIN12Decision | TITEBOIN12BDADecision
-                if method == "al":
-                    decision = tite_boin12_decision(
+                if method == "al" and not record_steps:
+                    action, next_dose, elim_next, _, _ = _tite_boin12_decision_core(
                         design,
-                        doses,
+                        doses_view,
                         tox,
                         eff,
                         tox_follow,
                         eff_follow,
-                        toxicity_window=tw,
-                        efficacy_window=ew,
-                        n_doses=levels,
-                        current_dose=current,
-                        eliminated=excluded,
-                        max_pending_toxicity=max_pending_toxicity,
-                        max_pending_efficacy=max_pending_efficacy,
-                        run_in_3plus3=run_in_3plus3,
+                        tw,
+                        ew,
+                        levels,
+                        current - 1,
+                        excluded,
+                        ct_val,
+                        ce_val,
+                        max_pending_toxicity,
+                        max_pending_efficacy,
+                        run_in_flag,
+                        need_result=False,
                     )
+                    excluded = elim_next
                 else:
-                    assert (
-                        prior_concentrations is not None
-                        and rng is not None
-                        and draws is not None
-                        and warmup is not None
-                        and chains is not None
-                    )
-                    decision = tite_boin12_bda_decision(
-                        design,
-                        doses,
-                        tox,
-                        eff,
-                        tox_follow,
-                        eff_follow,
-                        toxicity_window=tw,
-                        efficacy_window=ew,
-                        n_doses=levels,
-                        current_dose=current,
-                        prior_concentrations=prior_concentrations,
-                        rng=rng,
-                        draws=int(draws),
-                        warmup=int(warmup),
-                        chains=int(chains),
-                        max_work=int(bda_max_work),
-                        eliminated=excluded,
-                        max_pending_toxicity=max_pending_toxicity,
-                        max_pending_efficacy=max_pending_efficacy,
-                        run_in_3plus3=run_in_3plus3,
-                    )
-                steps.append(_step(look, current, decision))
-                excluded = np.asarray(decision.eliminated, dtype=bool).copy()
-                action = decision.action
-                next_dose = decision.next_dose
-                del decision
+                    decision: TITEBOIN12Decision | TITEBOIN12BDADecision
+                    if method == "al":
+                        decision = tite_boin12_decision(
+                            design,
+                            doses_view,
+                            tox,
+                            eff,
+                            tox_follow,
+                            eff_follow,
+                            toxicity_window=tw,
+                            efficacy_window=ew,
+                            n_doses=levels,
+                            current_dose=current,
+                            eliminated=excluded,
+                            max_pending_toxicity=max_pending_toxicity,
+                            max_pending_efficacy=max_pending_efficacy,
+                            run_in_3plus3=run_in_flag,
+                        )
+                    else:
+                        assert (
+                            prior_concentrations is not None
+                            and rng is not None
+                            and draws is not None
+                            and warmup is not None
+                            and chains is not None
+                        )
+                        decision = tite_boin12_bda_decision(
+                            design,
+                            doses_view,
+                            tox,
+                            eff,
+                            tox_follow,
+                            eff_follow,
+                            toxicity_window=tw,
+                            efficacy_window=ew,
+                            n_doses=levels,
+                            current_dose=current,
+                            prior_concentrations=prior_concentrations,
+                            rng=rng,
+                            draws=int(draws),
+                            warmup=int(warmup),
+                            chains=int(chains),
+                            max_work=int(bda_max_work),
+                            eliminated=excluded,
+                            max_pending_toxicity=max_pending_toxicity,
+                            max_pending_efficacy=max_pending_efficacy,
+                            run_in_3plus3=run_in_flag,
+                        )
+                    if record_steps:
+                        steps.append(_step(look, current, decision))
+                    excluded = np.asarray(decision.eliminated, dtype=bool).copy()
+                    action = decision.action
+                    next_dose = decision.next_dose
+                    del decision
                 if action not in ("suspend_pending", "suspend_no_information"):
                     break
-                deadlines = _pending_deadlines(enrolled, tox_delays, eff_delays, tox, eff, tw, ew)
-                future = deadlines[deadlines > look]
-                if future.size == 0:
-                    raise RuntimeError("suspension has no future endpoint ascertainment")
-                look = float(np.min(future))
+                look = _pending_next_look(look, tox, eff, tdl_view, edl_view)
             if next_dose is None:
                 stop_reason = action
                 accrual_stop = look
@@ -503,41 +621,57 @@ def run_tite_boin12_calendar_trial(
             patient_index = first_patient + offset
             if offset:
                 enrollment_time = _advance(
-                    enrolled[-1], float(gaps[patient_index]), "within-cohort patient arrival"
+                    float(enrolled[n_enrolled - 1]),
+                    float(gaps[patient_index]),
+                    "within-cohort patient arrival",
                 )
-            enrolled.append(enrollment_time)
-            assigned.append(assigned_dose)
             td = float(tox_tape[patient_index, assigned_dose - 1])
             ed = float(eff_tape[patient_index, assigned_dose - 1])
-            tox_delays.append(td)
-            eff_delays.append(ed)
-            _advance(enrollment_time, tw, "toxicity assessment deadline")
-            _advance(enrollment_time, ew, "efficacy assessment deadline")
-            if np.isfinite(td):
-                _advance(enrollment_time, td, "toxicity event time")
-            if np.isfinite(ed):
-                _advance(enrollment_time, ed, "efficacy event time")
+            t_end = _advance(enrollment_time, tw, "toxicity assessment deadline")
+            e_end = _advance(enrollment_time, ew, "efficacy assessment deadline")
+            t_ev = (
+                _advance(enrollment_time, td, "toxicity event time") if np.isfinite(td) else np.inf
+            )
+            e_ev = (
+                _advance(enrollment_time, ed, "efficacy event time") if np.isfinite(ed) else np.inf
+            )
+            enrolled[n_enrolled] = enrollment_time
+            assigned[n_enrolled] = assigned_dose
+            tox_delays[n_enrolled] = td
+            eff_delays[n_enrolled] = ed
+            tox_end[n_enrolled] = t_end
+            eff_end[n_enrolled] = e_end
+            tox_event_time[n_enrolled] = t_ev
+            eff_event_time[n_enrolled] = e_ev
+            tox_deadline[n_enrolled] = t_ev if t_ev < t_end else t_end
+            eff_deadline[n_enrolled] = e_ev if e_ev < e_end else e_end
+            n_enrolled += 1
         current = assigned_dose
         accrual_stop = enrollment_time
 
-    final_deadlines = [
-        min(
-            _advance(start, tw, "toxicity assessment deadline"),
-            _advance(start, td, "toxicity event time") if np.isfinite(td) else np.inf,
-        )
-        for start, td in zip(enrolled, tox_delays, strict=True)
-    ] + [
-        min(
-            _advance(start, ew, "efficacy assessment deadline"),
-            _advance(start, ed, "efficacy event time") if np.isfinite(ed) else np.inf,
-        )
-        for start, ed in zip(enrolled, eff_delays, strict=True)
-    ]
-    final_time = max(max(final_deadlines), accrual_stop)
-    tox, eff, tox_follow, eff_follow = _histories(
-        final_time, enrolled, tox_delays, eff_delays, tw, ew
+    enr_final = enrolled[:n_enrolled]
+    dose_array = assigned[:n_enrolled]
+    td_final = tox_delays[:n_enrolled]
+    ed_final = eff_delays[:n_enrolled]
+    final_time = max(
+        float(np.max(tox_deadline[:n_enrolled])),
+        float(np.max(eff_deadline[:n_enrolled])),
+        accrual_stop,
     )
-    dose_array = np.asarray(assigned, dtype=np.int64)
+    tox, eff, tox_follow, eff_follow = _histories_vec(
+        final_time,
+        enr_final,
+        td_final,
+        ed_final,
+        tox_end[:n_enrolled],
+        eff_end[:n_enrolled],
+        tox_event_time[:n_enrolled],
+        eff_event_time[:n_enrolled],
+        tw,
+        ew,
+        tw_prev,
+        ew_prev,
+    )
     selection = tite_boin12_select_obd(
         design,
         dose_array,
@@ -554,10 +688,10 @@ def run_tite_boin12_calendar_trial(
     observed_tox = np.bincount(dose_array[tox == 1], minlength=levels + 1)[1:].astype(np.int64)
     observed_eff = np.bincount(dose_array[eff == 1], minlength=levels + 1)[1:].astype(np.int64)
     return TITEBOIN12CalendarTrial(
-        _readonly(enrolled),
+        _readonly(enr_final),
         _readonly(dose_array, np.int64),
-        _readonly(tox_delays),
-        _readonly(eff_delays),
+        _readonly(td_final),
+        _readonly(ed_final),
         _readonly(tox, np.int64),
         _readonly(eff, np.int64),
         _readonly(tox_follow),
@@ -572,4 +706,81 @@ def run_tite_boin12_calendar_trial(
         float(accrual_stop),
         float(final_time),
         tuple(steps),
+    )
+
+
+def run_tite_boin12_calendar_trial(
+    design: BOIN12Design,
+    interarrival_gaps: ArrayLike,
+    toxicity_delay_tape: ArrayLike,
+    efficacy_delay_tape: ArrayLike,
+    *,
+    toxicity_window: float,
+    efficacy_window: float,
+    cohort_size: int = 3,
+    start_dose: int = 1,
+    method: Literal["al", "bda"] = "al",
+    decision_lag: float = 0.0,
+    prior_concentrations: ArrayLike | None = None,
+    rng: np.random.Generator | None = None,
+    draws: int | None = None,
+    warmup: int | None = None,
+    chains: int | None = None,
+    bda_max_work: int = _MAX_BDA_FIT_WORK,
+    max_calendar_work: int = _MAX_CALENDAR_WORK,
+    max_pending_toxicity: float = 0.5,
+    max_pending_efficacy: float = 0.5,
+    run_in_3plus3: bool = False,
+) -> TITEBOIN12CalendarTrial:
+    """Replay one AL- or BDA-guided TITE-BOIN12 trial.
+
+    Each interarrival entry corresponds to one possible patient: the first is
+    time from zero to the first patient, and later gaps are measured from the
+    previous patient's actual enrollment. Dose decisions occur only before a
+    cohort; patients within each cohort arrive at their supplied staggered
+    times and retain that cohort's dose. Delay tapes have shape
+    ``(possible patients, doses)``; finite entries are endpoint event times
+    since enrollment within that endpoint's assessment window, while ``+inf``
+    means no event during the window. Only the row and dose actually assigned
+    are revealed. Event and assessment ties are visible at the look.
+
+    The first cohort is assigned at ``start_dose`` without an interim analysis.
+    Each boundary gap sets a candidate look from the previous patient's actual
+    arrival. Pending gates cause calendar suspension until the earliest
+    pending event or assessment completion,
+    followed by a new look. A successful decision is followed by
+    ``decision_lag`` before enrollment. All these calendar details are
+    explicit Python policies, not native scheduling defaults. Once accrual
+    stops, each endpoint is followed only to its event or assessment deadline,
+    then the existing complete-data OBD selector is applied. A safety stop
+    reports no selected OBD; ``selection`` retains the complete-data selector
+    diagnostics separately.
+
+    BDA requires an explicit dose-shared or dose-specific four-cell Dirichlet
+    prior, ``numpy.random.Generator``, retained-draw count, warmup count, and
+    chain count. Posterior draw arrays are discarded after each look; only
+    compact dose-level summaries are retained.
+    """
+    return _run_tite_boin12_calendar_trial_impl(
+        design,
+        interarrival_gaps,
+        toxicity_delay_tape,
+        efficacy_delay_tape,
+        toxicity_window=toxicity_window,
+        efficacy_window=efficacy_window,
+        cohort_size=cohort_size,
+        start_dose=start_dose,
+        method=method,
+        decision_lag=decision_lag,
+        prior_concentrations=prior_concentrations,
+        rng=rng,
+        draws=draws,
+        warmup=warmup,
+        chains=chains,
+        bda_max_work=bda_max_work,
+        max_calendar_work=max_calendar_work,
+        max_pending_toxicity=max_pending_toxicity,
+        max_pending_efficacy=max_pending_efficacy,
+        run_in_3plus3=run_in_3plus3,
+        record_steps=True,
     )

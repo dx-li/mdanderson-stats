@@ -16,6 +16,8 @@ from ._validation import finite, scalar
 from .rbop2_binary import (
     Rbop2BinaryDesign,
     _exact_order,
+    _kernel,
+    _look_surface,
     _prior,
     _probability,
     rbop2_binary_design,
@@ -126,22 +128,16 @@ def _surface(
     probabilities, errors = [], []
     exact: dict[tuple[int, int, int], Fraction] = {}
     refined: dict[tuple[int, int, int], tuple[float, float]] = {}
-    for i, (ne0, nc0) in enumerate(design.looks):
+    for ne0, nc0 in design.looks:
         ne, nc = int(ne0), int(nc0)
-        p = np.empty((ne + 1, nc + 1))
-        err = np.empty_like(p)
-        for e in range(ne + 1):
-            for c in range(nc + 1):
-                p[e, c], err[e, c] = _probability(
-                    design.endpoint,
-                    design.prior,
-                    e,
-                    c,
-                    ne,
-                    nc,
-                    design.margin,
-                    design.absolute_tolerance,
-                )
+        p, err = _look_surface(
+            design.endpoint,
+            design.prior,
+            ne,
+            nc,
+            design.margin,
+            design.absolute_tolerance,
+        )
         probabilities.append(p)
         errors.append(err)
     return tuple(probabilities), tuple(errors), exact, refined
@@ -155,26 +151,64 @@ def _tables(
     refined: dict[tuple[int, int, int], tuple[float, float]],
 ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
     result = []
-    for i, (ne0, nc0) in enumerate(design.looks):
-        ne, nc = int(ne0), int(nc0)
-        futile = np.zeros((ne + 1, nc + 1), dtype=bool)
-        superior = np.zeros_like(futile)
+    for i in range(len(design.looks)):
+        p = probabilities[i]
+        err = errors[i]
         lower, upper = float(design.lower_cutoffs[i]), float(design.upper_cutoffs[i])
         check_lower = not (lower == 0.0 and design.margin < 1.0)
         check_upper = not (upper == 1.0 and design.margin > -1.0)
-        for e in range(ne + 1):
-            for c in range(nc + 1):
-                p, _, exact_value = _decision_probability(
-                    design, probabilities, errors, exact, refined, i, e, c
+        futile = (p < lower) if check_lower else np.zeros(p.shape, dtype=bool)
+        superior = (p >= upper) if check_upper else np.zeros(p.shape, dtype=bool)
+        near = np.zeros(p.shape, dtype=bool)
+        if check_lower:
+            near |= (err > 0) & (np.abs(p - lower) <= err)
+        if check_upper:
+            near |= (err > 0) & (np.abs(p - upper) <= err)
+        if np.any(near):
+            for e_idx, c_idx in np.argwhere(near):
+                p_val, _, exact_value = _decision_probability(
+                    design, probabilities, errors, exact, refined, i, int(e_idx), int(c_idx)
                 )
                 if exact_value is None:
-                    futile[e, c] = check_lower and p < lower
-                    superior[e, c] = check_upper and p >= upper
+                    futile[e_idx, c_idx] = check_lower and p_val < lower
+                    superior[e_idx, c_idx] = check_upper and p_val >= upper
                 else:
-                    futile[e, c] = check_lower and exact_value < Fraction(str(lower))
-                    superior[e, c] = check_upper and exact_value >= Fraction(str(upper))
+                    futile[e_idx, c_idx] = check_lower and exact_value < Fraction(str(lower))
+                    superior[e_idx, c_idx] = check_upper and exact_value >= Fraction(str(upper))
         result.append((futile, superior))
     return tuple(result)
+
+
+def _oc_with_precomputed_kernels(
+    looks: np.ndarray,
+    kernels: tuple[tuple[np.ndarray, np.ndarray], ...],
+    tables: tuple[tuple[np.ndarray, np.ndarray], ...],
+) -> tuple[float, float, float]:
+    alive = np.ones((1, 1), dtype=np.float64)
+    n_looks = len(looks)
+    ss_total = 0.0
+    ss_last = 0.0
+    ee = ec = 0.0
+    for i, (ne0, nc0) in enumerate(looks):
+        ne, nc = int(ne0), int(nc0)
+        ke, kc_t = kernels[i]
+        current = ke @ alive @ kc_t
+        f, s = tables[i]
+        sf_i = float(current[f].sum())
+        ss_i = float(current[s].sum())
+        ss_total += ss_i
+        if i == n_looks - 1:
+            reached = float(current.sum())
+            ss_last = ss_i
+            ee += ne * reached
+            ec += nc * reached
+        else:
+            stopped = sf_i + ss_i
+            ee += ne * stopped
+            ec += nc * stopped
+            alive = current
+            alive[f | s] = 0.0
+    return ss_total, ee + ec, ss_last
 
 
 def _oc(
@@ -297,39 +331,58 @@ def calibrate_rbop2_binary(
     ana_n = np.empty(k)
     errors = np.empty(k)
     feasible = np.empty(k, dtype=bool)
+    null_kernels = []
+    alt_kernels = []
+    old_e = old_c = 0
+    for ne0, nc0 in template.looks:
+        ne, nc = int(ne0), int(nc0)
+        null_kernels.append((_kernel(old_e, ne, null[0]), _kernel(old_c, nc, null[1]).T))
+        alt_kernels.append((_kernel(old_e, ne, alt[0]), _kernel(old_c, nc, alt[1]).T))
+        old_e, old_c = ne, nc
+    null_kernels_t = tuple(null_kernels)
+    alt_kernels_t = tuple(alt_kernels)
+    cal_max_err = max(float(np.max(x)) for x in surfaces[0][1])
+    ana_max_err = (
+        max(cal_max_err, *(float(np.max(x)) for x in surfaces[1][1]))
+        if priors == 2
+        else cal_max_err
+    )
     for j in range(k):
-        design = rbop2_binary_design(
+        design = Rbop2BinaryDesign(
             template.looks,
-            prior=calibration,
-            endpoint=endpoint,
-            margin=margin,
-            lower_cutoffs=candidates[j, :, 0],
-            upper_cutoffs=candidates[j, :, 1],
-            absolute_tolerance=absolute_tolerance,
+            template.prior,
+            template.endpoint,
+            template.margin,
+            candidates[j, :, 0],
+            candidates[j, :, 1],
+            template.absolute_tolerance,
         )
         p, err, exact, refined = surfaces[0]
         table = _tables(design, p, err, exact, refined)
-        cal_i[j], cal_n[j], _ = _oc(design, null, table)
-        cal_power[j], _, _ = _oc(design, alt, table)
-        errors[j] = max(float(np.max(x)) for x in err)
+        cal_i[j], cal_n[j], _ = _oc_with_precomputed_kernels(template.looks, null_kernels_t, table)
+        cal_power[j], _, _ = _oc_with_precomputed_kernels(template.looks, alt_kernels_t, table)
+        errors[j] = ana_max_err
         if priors == 1:
             ana_i[j], ana_n[j] = cal_i[j], cal_n[j]
             ana_power[j] = cal_power[j]
         else:
-            analysis_design = rbop2_binary_design(
+            analysis_design = Rbop2BinaryDesign(
                 template.looks,
-                prior=analysis,
-                endpoint=endpoint,
-                margin=margin,
-                lower_cutoffs=candidates[j, :, 0],
-                upper_cutoffs=candidates[j, :, 1],
-                absolute_tolerance=absolute_tolerance,
+                analysis,
+                template.endpoint,
+                template.margin,
+                candidates[j, :, 0],
+                candidates[j, :, 1],
+                template.absolute_tolerance,
             )
             ap, ae, ax, arefined = surfaces[1]
             analysis_table = _tables(analysis_design, ap, ae, ax, arefined)
-            errors[j] = max(errors[j], *(float(np.max(x)) for x in ae))
-            ana_i[j], ana_n[j], _ = _oc(analysis_design, null, analysis_table)
-            ana_power[j], _, _ = _oc(analysis_design, alt, analysis_table)
+            ana_i[j], ana_n[j], _ = _oc_with_precomputed_kernels(
+                template.looks, null_kernels_t, analysis_table
+            )
+            ana_power[j], _, _ = _oc_with_precomputed_kernels(
+                template.looks, alt_kernels_t, analysis_table
+            )
         feasible[j] = cal_i[j] <= alpha_value
 
     eligible = np.flatnonzero(feasible)

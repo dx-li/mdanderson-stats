@@ -37,15 +37,20 @@ from .weibull_unknown_shape_gof import (
 )
 
 NDArrayBool = NDArray[np.bool_]
+_NEG_LOG_2 = -float(np.log(2.0))
+_GAMMA_CF_TINY = float(np.finfo(float).tiny / np.finfo(float).eps)
 
 
 def _log1mexp(value: FloatArray) -> FloatArray:
     """Stable log(1-exp(value)) for nonpositive log probabilities."""
     result = np.empty_like(value)
-    split = value < -np.log(2.0)
+    split = value < _NEG_LOG_2
     with np.errstate(divide="ignore", invalid="ignore", under="ignore"):
-        result[split] = np.log1p(-np.exp(value[split]))
-        result[~split] = np.log(-np.expm1(value[~split]))
+        if np.any(split):
+            result[split] = np.log1p(-np.exp(value[split]))
+        other = ~split
+        if np.any(other):
+            result[other] = np.log(-np.expm1(value[other]))
     return result
 
 
@@ -162,30 +167,51 @@ def _log_regularized_gamma_tail(
     """Log P(a,x) or log Q(a,x), retaining tails after scipy underflows."""
     result = np.empty_like(log_x)
     log_min, log_max = _LOG_FLOAT_MIN, _LOG_FLOAT_MAX
-    for index, lx0 in np.ndenumerate(log_x):
-        lx = float(lx0)
+    ordinary = np.isfinite(log_x) & (log_x >= log_min) & (log_x <= log_max)
+    needs_fallback = ~ordinary
+    if np.any(ordinary):
+        x_ord = np.exp(log_x[ordinary])
+        direct = gammainc(shape, x_ord) if lower else gammaincc(shape, x_ord)
+        pos = direct > 0.0
+        if np.all(pos):
+            result[ordinary] = np.log(direct)
+            if not np.any(needs_fallback):
+                return result
+        else:
+            ord_indices = np.flatnonzero(ordinary)
+            if np.any(pos):
+                result.ravel()[ord_indices[pos]] = np.log(direct[pos])
+            needs_fallback = needs_fallback.copy()
+            needs_fallback.ravel()[ord_indices[~pos]] = True
+    if not np.any(needs_fallback):
+        return result
+
+    log_gamma_a1: float | None = None
+    flat_log_x = log_x.ravel()
+    flat_result = result.ravel()
+    for flat_idx in np.flatnonzero(needs_fallback):
+        idx = int(flat_idx)
+        lx = float(flat_log_x[idx])
         if np.isnan(lx):
-            result[index] = np.nan
+            flat_result[idx] = np.nan
         elif lx == -np.inf or lx < log_min:
-            log_gamma_a1 = (
-                float(_local_log_gamma(np.asarray([shape]))[0])
-                if shape < 0.6
-                else float(gammaln(shape + 1.0))
-            )
+            if log_gamma_a1 is None:
+                log_gamma_a1 = (
+                    float(_local_log_gamma(np.asarray([shape]))[0])
+                    if shape < 0.6
+                    else float(gammaln(shape + 1.0))
+                )
             log_lower = shape * lx - log_gamma_a1
             if lower:
                 # P(a,x) = x**a/Gamma(a+1) * (1 + O(x)).
-                result[index] = log_lower
+                flat_result[idx] = log_lower
             else:
-                result[index] = _log1mexp(np.asarray([log_lower]))[0]
+                flat_result[idx] = _log1mexp(np.asarray([log_lower]))[0]
         elif lx > log_max:
-            result[index] = 0.0 if lower else -np.inf
+            flat_result[idx] = 0.0 if lower else -np.inf
         else:
             x = float(np.exp(lx))
-            direct = float(gammainc(shape, x) if lower else gammaincc(shape, x))
-            if direct > 0.0:
-                result[index] = np.log(direct)
-            elif lower and x < shape + 1.0:
+            if lower and x < shape + 1.0:
                 # Series for the lower regularized incomplete gamma ratio.
                 term = total = 1.0 / shape
                 ap = shape
@@ -201,12 +227,12 @@ def _log_regularized_gamma_tail(
                         break
                 else:
                     raise ArithmeticError("lower incomplete-gamma tail did not converge")
-                result[index] = float(_unit_gamma_log_factor(shape, np.asarray([lx]))[0]) + np.log(
-                    total
-                )
+                flat_result[idx] = float(
+                    _unit_gamma_log_factor(shape, np.asarray([lx]))[0]
+                ) + np.log(total)
             elif not lower and x >= shape + 1.0:
                 # Continued fraction for the upper regularized incomplete gamma.
-                tiny = np.finfo(float).tiny / np.finfo(float).eps
+                tiny = _GAMMA_CF_TINY
                 b = x + 1.0 - shape
                 c = 1.0 / tiny
                 d = 1.0 / b
@@ -233,13 +259,13 @@ def _log_regularized_gamma_tail(
                     raise ArithmeticError("upper incomplete-gamma tail did not converge")
                 if h <= 0.0 or not np.isfinite(h):
                     raise ArithmeticError("upper incomplete-gamma continued fraction is invalid")
-                result[index] = float(_unit_gamma_log_factor(shape, np.asarray([lx]))[0]) + np.log(
-                    h
-                )
+                flat_result[idx] = float(
+                    _unit_gamma_log_factor(shape, np.asarray([lx]))[0]
+                ) + np.log(h)
             else:
                 # The opposite tail is near one; log1p preserves its complement.
                 complement = float(gammaincc(shape, x) if lower else gammainc(shape, x))
-                result[index] = np.log1p(-complement)
+                flat_result[idx] = np.log1p(-complement)
     return result
 
 

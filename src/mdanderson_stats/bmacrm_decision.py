@@ -35,15 +35,16 @@ def _dose_index(value: object, name: str, dose_count: int) -> int:
     return index
 
 
+_TIE_EPS = 8.0 * float(np.finfo(float).eps)
+
+
 def _nearest_dose(means: np.ndarray, target: float, eligible: np.ndarray) -> int:
     distance = np.abs(means[eligible] - target)
     minimum = float(np.min(distance))
     # Treat distances within roundoff of an exact tie equally; np.argmin alone
     # can select the higher dose when decimal values have asymmetric encoding.
-    tied = eligible[
-        np.isclose(distance, minimum, rtol=8 * np.finfo(float).eps, atol=8 * np.finfo(float).eps)
-    ]
-    return int(tied[0])
+    tol = _TIE_EPS + _TIE_EPS * minimum
+    return int(eligible[int(np.argmax(distance <= minimum + tol))])
 
 
 def bmacrm_decision(
