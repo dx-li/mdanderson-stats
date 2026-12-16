@@ -171,17 +171,57 @@ about 0.22 seconds. Conditional expression estimation for 200,000 probes in 20,0
 probesets took about 0.047 seconds, with maximum synthetic log-expression recovery
 error `2.7e-15`. These are local measurements, not cross-machine guarantees.
 
+## File formats and PerfectMatch 2.1 `.pdn` / `PDNN.log` workflow
+
+`mdanderson_stats.perfectmatch_files` implements the native file parsers and
+per-array expression/QC calculations recovered from the official PerfectMatch 2.1
+distribution (`Help.pdf`, bundled `Data/` files, and `PerfectMatch.exe`):
+
+- `read_pdnn_energy_parameters` / `parse_pdnn_energy_parameters` /
+  `write_pdnn_energy_parameters`: 82-parameter `PDNN-energy-parameter_*.txt`
+  files (`base\tenergy` header, 16 specific dinucleotides `aa..tt`, 16
+  nonspecific dinucleotides, 24 specific position weights `0..23`, 24
+  nonspecific position weights `0..23`, `ln(N*)`, and `ln(B)`).
+- `read_affymetrix_probe_tab` / `parse_affymetrix_probe_tab`: Affymetrix
+  `*_probe_tab` tabular sequence files (`Probe Set Name`, `Probe X`, `Probe Y`,
+  `Probe Interrogation Position`, 25-base `Probe Sequence`, optional
+  `Target Strandedness`).
+- `read_perfectmatch_gene_info` / `parse_perfectmatch_gene_info`: PerfectMatch
+  `Gene-info-*.txt` tab-delimited annotation files (supporting both 8-column
+  U95/U74 and 11-column U133A schemas).
+- `read_affymetrix_text_cel` / `parse_affymetrix_text_cel`: Affymetrix
+  version-3 text `.CEL` files (`[HEADER]` `Cols`/`Rows`, `[INTENSITY]`
+  `NumberCells`/`CellHeader`/`X Y MEAN [STDV] [NPIXELS]`), with
+  `probe_intensities(..., truncate_int=True)` reproducing `PerfectMatch.exe`'s
+  integer truncation.
+- `perfectmatch_estimate_expression`, `format_pdn_table` / `write_pdn_file` /
+  `read_pdn_file`, `format_pdnn_log`, and `perfectmatch_fold_change`:
+  - Matches PerfectMatch 2.1 (`Help.pdf` §1.2–1.3 and `PerfectMatch.exe`):
+    uniform background is zeroed in fitting (`B_eff = 0.0`, while `exp(ln(B))`
+    is still logged in `PDNN.log`), expression uses `(r/I)^2`-weighted
+    log-expression over probes with `I > 1` and `r > 1` (floored at `2.0` when
+    `N_hat <= exp(2)`), `err_T` is the log-ratio RMSE over those usable probes,
+    `corr` is the uncentered cosine similarity of `ln(max(I, 10))` and
+    `ln(max(fitted, 10))`, `P_size` is the usable-probe count, `crossPM` is
+    `min(sum(cross) / max(sum(fitted), 0.1), 2.0)` over `I > 1`, `avg_Affynity`
+    is the mean specific binding affinity `1 / (1 + exp(E_sp))` over usable
+    probes, and `PDNN.log` `Fitness` uses the capped (`<= 3.0`) per-gene mean
+    squared log-ratio error.
+  - `perfectmatch_fold_change(ln_n1, ln_n2)` evaluates Manual §1.3
+    `exp(1.5 * (lnN1 - lnN2))`.
+
+Note that `pdnn.py` / `pdnn_fit.py` / `pdnn_fit_correlation.py` retain the
+original *Nature Biotechnology* (2003) equations (1)–(5), L-BFGS-B fitting, and
+Pearson correlation as separate, explicitly documented APIs alongside the
+PerfectMatch 2.1 executable workflow in `perfectmatch_files.py`.
+
 ## Remaining coverage
 
-**Catalog status is partial.** Native parameter-file formats,
-Affymetrix text/binary CEL and binCEL workflows, probe sequence/annotation files,
-quality-control statistics beyond the §4 per-probeset correlation and §2 five-quantile
-profile, output formats, native rescaling conventions,
-and gene/image/scatter displays remain pending. Synthetic parameter-learning checks
-do not validate an end-to-end microarray analysis against real array data. No native
-optimization or display parity is claimed.
-
-The manual describes additional `.pdn` QC fields, but does not fully define
-`err_T`, `crossPM`, or the averaging/subset convention for `avg_Affynity`;
-`P_size` is already represented by `PDNNExpression.probes_used`. See the
-[source-definition audit](../research/perfectmatch-qc-definitions-audit.md).
+The core PDNN model (2003 paper equations 1–5, quantile normalization,
+five-quantile array profiles, array-average-500 rescaling, L-BFGS-B parameter
+fitting, and Pearson log-signal correlations) and the PerfectMatch 2.1 native
+file parsers (`PDNN-energy-parameter_*.txt`, `*_probe_tab`, `Gene-info-*.txt`,
+version-3 text `.CEL`), `.pdn` QC workflow (`err_T`, `corr`, `P_size`,
+`crossPM`, `avg_Affynity`), `PDNN.log` fitness, and §1.3 fold-change formula
+are all implemented. Binary Affymetrix `.CEL`/`.binCEL` formats and Windows
+GUI image/scatter/gene-view displays remain outside this Python API.

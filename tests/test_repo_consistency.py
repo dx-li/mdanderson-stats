@@ -26,7 +26,7 @@ def test_catalog_schema_and_counts() -> None:
     errors, id_to_status, counts = CHECKER.check_catalog_schema(REPO_ROOT)
     assert errors == []
     assert len(id_to_status) == 138
-    assert counts == {"implemented": 108, "partial": 26, "pending": 4}
+    assert counts == {"implemented": 125, "partial": 9, "pending": 4}
 
 
 def test_catalog_and_software_status_sync() -> None:

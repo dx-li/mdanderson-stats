@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from mdanderson_stats.cibolus import CiBolusObservation, CiBolusPrior, cibolus_published_prior
+from mdanderson_stats.cibolus import (
+    CiBolusObservation,
+    CiBolusPrior,
+    cibolus_native_prior,
+    cibolus_parameter_names,
+    cibolus_predict,
+    cibolus_published_prior,
+)
+from mdanderson_stats.cibolus_decision import cibolus_decision
+from mdanderson_stats.cibolus_fit import fit_cibolus
 from mdanderson_stats.cibolus_scenarios import cibolus_interpolated_truth
 from mdanderson_stats.cibolus_study import (
     CiBolusReportScenario,
@@ -22,6 +32,16 @@ from mdanderson_stats.cibolus_study import (
     cibolus_next_decision,
     load_cibolus_study_report,
     load_cibolus_study_spec,
+    parse_cibolus_default_utility,
+    parse_cibolus_dose_levels,
+    parse_cibolus_patient_data,
+    parse_cibolus_prior_means,
+    parse_cibolus_prior_sd,
+    parse_cibolus_scenario_text,
+    parse_cibolus_trial_params,
+    parse_cibolus_utility_text,
+    read_cibolus_desktop_bundle,
+    read_cibolus_desktop_directory,
 )
 
 
@@ -207,3 +227,191 @@ def test_study_spec_and_report_json_roundtrip_and_html(tmp_path: Path) -> None:
     dup.write_text('{"format": "a", "format": "b"}', encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate JSON key"):
         load_cibolus_study_spec(dup)
+
+
+def test_cibolus_native_reference_fixture_and_desktop_bundle_parsers() -> None:
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "cibolus-native-reference.json"
+    ref = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    # Parameter order and native 3-decimal prior match CiBolus.exe v1.1
+    assert [n.removeprefix("log_") for n in cibolus_parameter_names()] == ref[
+        "model_parameter_indices"
+    ]
+    nat_prior = cibolus_native_prior()
+    np.testing.assert_allclose(nat_prior.mean, ref["native_prior"]["mean"])
+    np.testing.assert_allclose(nat_prior.sd, np.full(11, ref["native_prior"]["sd"]))
+
+    # Verify beta4 affects ONLY failure (>120 min) toxicity and NEVER t <= 1.0 response toxicity
+    spec = cibolus_iatpa_table1_spec()
+    theta_lo = np.array(ref["native_prior"]["mean"], dtype=float)
+    theta_hi = theta_lo.copy()
+    theta_hi[-1] += 4.0  # perturb beta4
+    endpoints = np.linspace(0.125, 1.0, 8)
+    pred_lo = cibolus_predict(
+        theta_lo, ref["concentrations"], ref["bolus_fractions"], endpoints, utility=spec.utility
+    )
+    pred_hi = cibolus_predict(
+        theta_hi, ref["concentrations"], ref["bolus_fractions"], endpoints, utility=spec.utility
+    )
+    np.testing.assert_allclose(
+        pred_lo.toxicity_at_one_response, pred_hi.toxicity_at_one_response, rtol=1e-14, atol=1e-14
+    )
+    np.testing.assert_allclose(pred_lo.joint[:, :, :9, :], pred_hi.joint[:, :, :9, :], atol=1e-14)
+    assert np.all(pred_hi.toxicity_at_one_failure > pred_lo.toxicity_at_one_failure)
+
+    # Verify Scenario 1 live CiBolus.exe true utilities and failure toxicity
+    sc1_ref = ref["scenario_1_live_linear"]
+    sc1 = parse_cibolus_scenario_text(sc1_ref["scenario_text"], identifier=1)
+    joint = sc1.to_joint()
+    true_u = np.einsum("ijrt,rt->ij", joint, spec.utility)
+    np.testing.assert_allclose(true_u, np.asarray(sc1_ref["true_utilities"]), atol=5e-4)
+    assert np.isclose(float(true_u.min()), float(sc1_ref["true_utility_range"][0]), atol=5e-4)
+    assert np.isclose(float(true_u.max()), float(sc1_ref["true_utility_range"][1]), atol=5e-4)
+    assert np.isclose(float(true_u.mean()), float(sc1_ref["true_mean_utility"]), atol=5e-4)
+    fail_tox = joint[:, 0, 9, 1] / joint[:, 0, 9, :].sum(axis=-1)
+    np.testing.assert_allclose(fail_tox, sc1_ref["true_failure_tox_prob_by_conc"], atol=5e-4)
+
+    # Standalone desktop parsers
+    assert parse_cibolus_dose_levels("4\n2\n") == (4, 2)
+    assert parse_cibolus_default_utility("1\n") == 1
+    util_lines = "\n".join(
+        f"{e} {t} {float(spec.utility[e, t]):g}" for t in (0, 1) for e in range(10)
+    )
+    np.testing.assert_allclose(parse_cibolus_utility_text(util_lines), spec.utility)
+    pm_txt = "\n".join(str(x) for x in ref["native_prior"]["mean"]) + "\n"
+    np.testing.assert_allclose(parse_cibolus_prior_means(pm_txt), ref["native_prior"]["mean"])
+    np.testing.assert_allclose(parse_cibolus_prior_sd("9\n"), np.full(11, 9.0))
+    tp = parse_cibolus_trial_params("36\n1\n0.5 0.95\n0.15 0.95\n")
+    assert tp["n_patients"] == 36.0 and tp["cohort_size"] == 1.0
+    assert tp["efficacy_limit"] == 0.5 and tp["toxicity_limit"] == 0.15
+    parsed_pts = parse_cibolus_patient_data("1 1 1 3 0\n2 1 1 9 1\n3 2 2 0 0\n")
+    assert len(parsed_pts) == 3
+
+    # Synthetic desktop bundle round-trip + invalid scenario rejection (Scenario 2 defect)
+    bad_sc2 = (
+        "1 1 0.1 0.3 0.02 0.04\n"
+        "1 2 0.1 0.3 0.02 0.04\n"
+        "1 3 0.1 0.3 0.02 0.04\n"
+        "1 4 0.1 0.3 0.02 0.04\n"
+        "2 1 0.1 0.3 0.02 0.04\n"
+        "2 2 0.1 0.3 0.02 0.04\n"
+        "2 3 0.1 0.3 0.02 0.04\n"
+        "2 4 0.1 0.3 0.02 0.04\n"
+    )
+    bundle_files = {
+        "CiBolus_DoseLevels_Manuscript.txt": "4\n2\n",
+        "CiBolus_DefaultUtility_Manuscript.txt": "1\n",
+        "CiBolus_Utility_1_Manuscript.txt": util_lines,
+        "CiBolus_PriorMeans_Manuscript.txt": pm_txt,
+        "CiBolus_PriorStdDev_Manuscript.txt": "9\n",
+        "CiBolus_TrialParams_Manuscript.txt": "36\n1\n0.5 0.95\n0.15 0.95\n",
+        "CiBolus_Scenario_1.txt": sc1_ref["scenario_text"],
+        "CiBolus_Scenario_2.txt": bad_sc2,
+    }
+    with pytest.raises(ValueError, match="line 3"):
+        read_cibolus_desktop_bundle(bundle_files, strict_scenarios=True)
+    bundle = read_cibolus_desktop_bundle(
+        bundle_files,
+        patient_text="1 1 1 3 0\n2 1 1 9 1\n3 2 2 0 0\n",
+        strict_scenarios=False,
+    )
+    assert len(bundle.scenarios) == 1 and bundle.scenario(1).identifier == 1
+    assert len(bundle.skipped_scenarios) == 1 and bundle.skipped_scenarios[0][0] == 2
+    assert len(bundle.observations) == 3
+    assert bundle.observations[0].kind == "interval" and bundle.observations[0].upper == 3 / 8.0
+    assert bundle.observations[1].kind == "failure" and bundle.observations[1].toxicity is True
+    assert bundle.observations[2].kind == "bolus" and bundle.observations[2].bolus_fraction == 0.20
+
+
+def test_cibolus_legacy_1_1_selector_gates_envelope_and_tiebreak() -> None:
+    spec = cibolus_iatpa_table1_spec()
+    base_fit = fit_cibolus(
+        [],
+        cibolus_native_prior(),
+        spec.concentrations,
+        spec.bolus_fractions,
+        spec.endpoints,
+        utility=spec.utility,
+        draws=8,
+        warmup=0,
+        chains=2,
+        rng=np.random.default_rng(86),
+    )
+    shape = base_fit.expected_utility.shape
+    u = np.broadcast_to(
+        np.array([[50.0, 60.0], [60.0, 55.0], [70.0, 75.0], [80.0, 85.0]]), shape
+    ).copy()
+    tox = np.full(shape, 0.50)
+    eff = np.full(shape, 0.80)
+    fit = dataclasses.replace(
+        base_fit,
+        expected_utility=u,
+        toxicity_at_one_response=tox,
+        response_at_one=eff,
+    )
+    treated = np.zeros((4, 2), dtype=int)
+    treated[0, 0] = 6
+
+    safe_dec = cibolus_decision(
+        fit,
+        treated,
+        toxicity_limit=0.15,
+        toxicity_cutoff=0.95,
+        efficacy_limit=0.50,
+        efficacy_cutoff=0.95,
+        final=True,
+        profile="safe",
+    )
+    assert safe_dec.action == "stop" and safe_dec.pair is None
+
+    leg_dec = cibolus_decision(
+        fit,
+        treated,
+        toxicity_limit=0.15,
+        toxicity_cutoff=0.95,
+        efficacy_limit=0.50,
+        efficacy_cutoff=0.95,
+        final=True,
+        profile="legacy_1_1",
+        total_failures=0,
+        total_toxicities=2,
+    )
+    assert leg_dec.action == "select" and leg_dec.pair == (1, 0)
+
+    leg_stop = cibolus_decision(
+        fit,
+        treated,
+        toxicity_limit=0.15,
+        toxicity_cutoff=0.95,
+        efficacy_limit=0.50,
+        efficacy_cutoff=0.95,
+        final=True,
+        profile="legacy_1_1",
+        total_failures=0,
+        total_toxicities=4,
+    )
+    assert leg_stop.action == "stop" and leg_stop.pair is None
+
+
+@pytest.mark.skipif(
+    not (
+        Path(__file__).resolve().parent.parent / "research" / "raw" / "CiBolus" / "extracted"
+    ).is_dir(),
+    reason="local cached CiBolus extracted archive not present",
+)
+def test_cached_cibolus_v1_1_directory_and_36p_data() -> None:
+    folder = Path(__file__).resolve().parent.parent / "research" / "raw" / "CiBolus" / "extracted"
+    bundle = read_cibolus_desktop_directory(
+        folder,
+        patient_path=folder / "CiBolus_ExampleTrialData_36P.txt",
+        strict_scenarios=False,
+    )
+    assert bundle.utility_identifier == 1
+    assert len(bundle.scenarios) == 5
+    assert len(bundle.skipped_scenarios) == 1 and bundle.skipped_scenarios[0][0] == 2
+    assert len(bundle.observations) == 36
+    assert bundle.observations[:12] == cibolus_iatpa_table4_first12_observations()
+    assert sum(1 for obs in bundle.observations if obs.kind == "failure") == 12
+    assert sum(1 for obs in bundle.observations if obs.toxicity) == 4
+    np.testing.assert_allclose(bundle.spec.prior.mean, cibolus_native_prior().mean)
+    np.testing.assert_allclose(bundle.spec.utility, cibolus_iatpa_table1_spec().utility)

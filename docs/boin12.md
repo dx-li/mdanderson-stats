@@ -147,17 +147,37 @@ on the development machine, not performance guarantees. Source differences,
 including the Python restriction to admissible final choices, are documented
 in the reference audit.
 
+## 3+3 run-in (`toxicity_limit = 0.25`)
+
+Set `three_plus_three_run_in=True` on `BOIN12Design` (validated to require
+`toxicity_limit == 0.25`, default `False`) to enable the live V2.2.0.0
+(PID 1048, verified December 16, 2026) 3+3 run-in rule:
+
+- At `n = 3, y = 1` (`1/3 = 0.333 > lambda_d = 0.298`), 3+3 run-in suppresses
+  toxicity de-escalation (only `>= 2/3` or `>= 2/6` de-escalates) and runs
+  the normal BOIN12 RDS utility comparison over `{current dose d, next higher
+  dose d + 1}` (low efficacy `0/3` at dose 2 escalates to dose 3; high
+  efficacy `3/3` at dose 2 stays at dose 2).
+- Verified quantitatively against live V2.2.0.0 `Simulation`
+  (`ncohort=3, stop=9, ntrial=1000, DLT=[1e-4, 1/3, 1/3, 1/3, 1/3]`):
+  Scenario 1 (low efficacy) shifts mean patients at dose 1 from `5.1` to `3.8`
+  and at dose 3 from `0.9` to `2.2` while dose 2 stays `3.0`; Scenario 3
+  (high efficacy at dose 2 only) shifts dose 1 from `5.1` to `3.8` and dose 2
+  from `3.9` to `5.2`.
+- **Native UI quirk**: live V2.2.0.0's `Trial Conduct` tab ignores the
+  `#RunIn` checkbox (only `Simulation` applies it). Python implements the
+  verified `Simulation` rule consistently across both `next_dose` and
+  `simulate_boin12`.
+
 ## Remaining coverage
 
 The optional two-stage toxicity-only-to-utility workflow is implemented with
 explicit Python conduct policies in [boin12-two-stage.md](boin12-two-stage.md).
 The [saved design report](boin12-report.md) captures the complete design,
 joint scenarios, seed and compact simulation summaries in portable HTML.
-The current application's 3+3 run-in remains outstanding. The cached run-in
-help leaves its interaction with utility selection after 1/3 DLTs unclear. Multilevel
-endpoints are labeled under development in the inspected app, rather than an
-established implemented native feature. Explicit-policy nonadditive joint-outcome
-`(n01, n00, n11, n10)` desirability tables are now provided via
+Multilevel endpoints are labeled under development in the inspected app, rather
+than an established implemented native feature. Explicit-policy nonadditive
+joint-outcome `(n01, n00, n11, n10)` desirability tables are provided via
 `rank_desirability_joint`; native app formatting for nonadditive RDS tables
 remains unverified.
 Late-onset outcomes belong to the separately cataloged TITE-BOIN12 design.

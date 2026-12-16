@@ -1,5 +1,6 @@
 """Independent-arm interim boundaries for MERIT trials."""
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -9,6 +10,30 @@ from scipy.special import betainc, betaincc
 from ._validation import count, finite
 from .boin import _owned
 from .merit import _integer
+
+
+def merit_interim_looks(patients_per_arm: int, fractions: ArrayLike) -> NDArray[np.int64]:
+    """Convert information fractions in ``(0, 1)`` to MERIT interim patient counts.
+
+    Matches the live V1.1.3.0 MERIT app's ``math.ceil(n * fraction)`` rounding
+    (verified on ``n`` in ``{44, 35, 32, 25, 18}``). Accepts an empty sequence
+    to disable looks, or strictly increasing fractions in ``(0, 1)`` whose
+    rounded counts are strictly increasing and strictly below ``patients_per_arm``.
+    """
+    n = _integer(patients_per_arm, "patients_per_arm", 1, 500)
+    raw = finite(fractions, "fractions")
+    if raw.ndim != 1:
+        raise ValueError("fractions must be a 1D sequence of probabilities in (0,1)")
+    if raw.size == 0:
+        return _owned(np.empty(0, dtype=np.int64))
+    if np.any((raw <= 0) | (raw >= 1)) or np.any(np.diff(raw) <= 0):
+        raise ValueError("fractions must be strictly increasing values in (0,1)")
+    looks = np.array([math.ceil(n * float(fraction)) for fraction in raw], dtype=np.int64)
+    if np.any(looks < 1) or np.any(looks >= n) or np.any(np.diff(looks) <= 0):
+        raise ValueError(
+            "rounded interim looks must be strictly increasing integers in [1, patients_per_arm-1]"
+        )
+    return _owned(looks)
 
 
 @dataclass(frozen=True)

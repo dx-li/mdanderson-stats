@@ -122,14 +122,26 @@ escalation at the grid boundary), whereas `next.comb()` stops unconditionally
 at the current-dose enrollment limit. These are different executable contracts
 within the same package.
 
-The app guide describes accelerated titration and a 3+3 run-in that are app
-wrappers around the standard method. They should not be inferred from
-`next.comb()` itself. The CRAN simulator's own accelerated-titration branch is
-now implemented separately; see the [titration guide](boin-combination-titration.md).
-Its first-DLT/upper-right stop does not specify the app's additional cap,
-moderate-toxicity criterion or 3+3 rules. The published method and package code also use different
-labels in places (`n.earlystop` precision stop versus app wording); fixtures
-record the returned native values rather than UI text.
+The app guide (V2.6.4.0 `Guide.pdf`, `Doses.pdf`, `Probability.pdf`, `Safety.pdf`)
+specifies three app-level workflow controls beyond CRAN `BOIN` 2.7.2:
+1. **Accelerated titration (`Guide.pdf` Remarks 2, p. 3–4)**: single-patient
+   escalation stops at the first DLT, the second moderate (grade 2) toxicity,
+   reaching the specified cap on the number of dose escalations during titration
+   (`titration_cap`), or the upper-right dose, followed by `cohort_size - 1`
+   additional patients at the endpoint.
+2. **3+3 design run-in (`Guide.pdf` Remarks 3, p. 4)**: available only when
+   `target = 0.25` (and mutually exclusive with accelerated titration in the app
+   UI); imposes escalate for 0/3, 0/6, or 1/6, stay for 1/3, and de-escalate for
+   `>= 2/3` or `>= 2/6` DLTs while using BOIN boundaries for all other sample sizes.
+3. **Bounded MTD selection (`Guide.pdf` Remarks 5, p. 5; `Safety.pdf`)**:
+   requires the selected MTD's isotonic toxicity estimate to satisfy
+   `p_hat_MTD <= deescalation_boundary`.
+
+All three V2.6.4.0 single-MTD rules are implemented in `BOINCombDesign`,
+`simulate_boin_combination`, and `boin_combination_report` (see also the
+[titration guide](boin-combination-titration.md)). The published method and
+package code also use different labels in places (`n.earlystop` precision stop
+versus app wording); fixtures record the returned native values rather than UI text.
 
 ## Complete waterfall workflow
 

@@ -72,7 +72,7 @@ def _package_version() -> str:
     try:
         return importlib.metadata.version("mdanderson-stats")
     except importlib.metadata.PackageNotFoundError:
-        return "0.1.0"
+        return "0.2.0"
 
 
 def _environment_metadata() -> dict[str, str]:

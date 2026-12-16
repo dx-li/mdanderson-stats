@@ -133,3 +133,72 @@ def test_storage_preflight_rejects_before_advancing_the_supplied_rng() -> None:
             rng=generator,
         )
     assert generator.random() == expected
+
+
+def test_accelerated_titration_cap_limits_staircase_escalations() -> None:
+    result = simulate_boin_combination(
+        BOINCombDesign(target=0.3, early_stop_patients=None),
+        np.zeros((3, 4)),
+        cohorts=1,
+        cohort_size=3,
+        trials=6,
+        titration=True,
+        titration_cap=2,
+        rng=31,
+    )
+    # 2 escalations => 3 single-patient levels treated, then topped up by 2 at endpoint.
+    assert np.all(result.titration_patients.sum(axis=(1, 2)) == 3)
+    assert np.all(result.titration_endpoint.sum(axis=1) == 4)  # (1,1) + 2 steps => row+col == 4
+    assert set(result.titration_end_reason) == {"titration_cap"}
+    assert np.all(result.patients.sum(axis=(1, 2)) == 5)
+
+
+def test_accelerated_titration_stops_on_second_moderate_toxicity() -> None:
+    truth = np.zeros((3, 4))
+    # Guarantee a grade-2 event at every cell so the 2nd patient triggers stop!
+    moderate = np.ones((3, 4))
+    result = simulate_boin_combination(
+        BOINCombDesign(target=0.3, early_stop_patients=None),
+        truth,
+        cohorts=1,
+        cohort_size=3,
+        trials=5,
+        titration=True,
+        moderate_toxicity=moderate,
+        rng=77,
+    )
+    assert np.all(result.titration_patients.sum(axis=(1, 2)) == 2)
+    assert np.all(result.titration_moderate_toxicities.sum(axis=(1, 2)) == 2)
+    assert np.all(result.titration_endpoint.sum(axis=1) == 3)  # (1,2) or (2,1)
+    assert set(result.titration_end_reason) == {"second_moderate_toxicity"}
+    assert np.all(result.patients.sum(axis=(1, 2)) == 4)
+
+
+def test_simulation_three_plus_three_run_in_and_bound_mtd() -> None:
+    design = BOINCombDesign(target=0.25, three_plus_three_run_in=True, early_stop_patients=None)
+    # High toxicity at all doses: bound_mtd=True should exclude doses above deescalation boundary.
+    result = simulate_boin_combination(
+        design,
+        np.full((2, 2), 0.45),
+        cohorts=4,
+        cohort_size=3,
+        trials=20,
+        bound_mtd=True,
+        rng=55,
+    )
+    assert result.selection_probability.sum() == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="cannot both be enabled"):
+        simulate_boin_combination(design, np.zeros((2, 2)), cohorts=2, trials=2, titration=True)
+    with pytest.raises(ValueError, match="titration=True"):
+        simulate_boin_combination(
+            BOINCombDesign(target=0.3), np.zeros((2, 2)), cohorts=2, trials=2, titration_cap=2
+        )
+    with pytest.raises(ValueError, match="mutually exclusive|1 - DLT"):
+        simulate_boin_combination(
+            BOINCombDesign(target=0.3),
+            np.full((2, 2), 0.6),
+            cohorts=2,
+            trials=2,
+            titration=True,
+            moderate_toxicity=np.full((2, 2), 0.5),
+        )

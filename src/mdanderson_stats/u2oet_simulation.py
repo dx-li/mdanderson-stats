@@ -128,6 +128,7 @@ def simulate_u2oet_trial(
     criteria: U2OETCriteria = U2OETCriteria(),
     max_patients: int = 60,
     cohort_size: int = 3,
+    cohort_sizes: tuple[int, int, int] | None = None,
     surplus: int | None = None,
     top: int | None = 2,
     greedy: bool = False,
@@ -147,9 +148,13 @@ def simulate_u2oet_trial(
     """Simulate arrivals, outcomes, cohort decisions and complete final follow-up.
 
     Initial enrollment is at time zero. Outcomes at time <= arrival are available.
-    No further enrollment follows an unacceptable-dose stop. Final selection
-    maximizes utility among acceptable pairs, optionally restricted to tried
-    pairs; neither final-selection convention claims native executable parity.
+    No further enrollment follows an unacceptable-dose stop. ``final_scope``
+    selects final-recommendation eligibility:
+    - ``"acceptable"``: any posterior-acceptable dose pair on the grid.
+    - ``"tried"``: posterior-acceptable dose pairs with at least one treated patient.
+    - ``"native"``: verified ``U2OET.exe`` v1.8 ``MakeFinalDecision`` rule —
+      posterior-acceptable pairs within the no-skip envelope
+      ``[0..min(max_tried_1+1, m1-1)] x [0..min(max_tried_2+1, m2-1)]``.
     """
     if not isinstance(rng, np.random.Generator) or not isinstance(scenario, U2OETScenario):
         raise ValueError("require an explicit Generator and U2OETScenario")
@@ -174,7 +179,20 @@ def simulate_u2oet_trial(
         raise ValueError("prior arrays must match named coordinates and SDs must be positive")
     maximum = _integer(max_patients, "max_patients", 1, 2500)
     cohort = _integer(cohort_size, "cohort_size", 1, 2500)
-    surplus = cohort if surplus is None else _integer(surplus, "surplus", 0, 2500)
+    resolved_cohort_sizes: tuple[int, int, int] | None = None
+    if cohort_sizes is not None:
+        if len(cohort_sizes) != 3:
+            raise ValueError("cohort_sizes must be a (first, new_dose, old_dose) 3-tuple")
+        resolved_cohort_sizes = (
+            _integer(cohort_sizes[0], "cohort_sizes[0]", 1, 2500),
+            _integer(cohort_sizes[1], "cohort_sizes[1]", 1, 2500),
+            _integer(cohort_sizes[2], "cohort_sizes[2]", 1, 2500),
+        )
+    surplus = (
+        (cohort if resolved_cohort_sizes is None else resolved_cohort_sizes[0])
+        if surplus is None
+        else _integer(surplus, "surplus", 0, 2500)
+    )
     if top is not None:
         top = _integer(top, "top", 1, d1.size * d2.size)
     if len(initial) != 2:
@@ -183,8 +201,8 @@ def simulate_u2oet_trial(
         _integer(initial[0], "initial", 0, shape[0] - 1),
         _integer(initial[1], "initial", 0, shape[1] - 1),
     )
-    if final_scope not in ("acceptable", "tried"):
-        raise ValueError("final_scope must be acceptable or tried")
+    if final_scope not in ("acceptable", "tried", "native"):
+        raise ValueError("final_scope must be acceptable, tried, or native")
     if centering not in ("log", "linear") or (model == "cmi" and centering != "log"):
         raise ValueError("invalid model centering")
     if not isinstance(greedy, (bool, np.bool_)) or not isinstance(
@@ -257,6 +275,8 @@ def simulate_u2oet_trial(
         "chains": chains,
         "coordinate_updates": bool(coordinate_updates),
     }
+    if resolved_cohort_sizes is not None:
+        design["cohort_sizes"] = list(resolved_cohort_sizes)
     if adaptive is not None:
         design["adaptive_precision"] = asdict(adaptive)
     design_json = json.dumps(
@@ -369,6 +389,7 @@ def simulate_u2oet_trial(
                 current,
                 data,
                 cohort_size=cohort,
+                cohort_sizes=resolved_cohort_sizes,
                 max_patients=maximum,
                 surplus=surplus,
                 top=top,
@@ -411,6 +432,10 @@ def simulate_u2oet_trial(
     acceptable = final.acceptable.copy()
     if final_scope == "tried":
         acceptable &= final_data.treated > 0
+    elif final_scope == "native" and np.any(final_data.treated > 0):
+        tried1, tried2 = np.nonzero(final_data.treated > 0)
+        acceptable[int(tried1.max()) + 2 :, :] = False
+        acceptable[:, int(tried2.max()) + 2 :] = False
     selected = None
     if not early and np.any(acceptable):
         best = int(np.argmax(np.where(acceptable, final.mean_utility, -np.inf)))

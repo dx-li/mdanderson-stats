@@ -145,3 +145,44 @@ def test_tradeoff_design_uses_the_existing_posterior_and_selection_path():
     selection_right = explicit.select_obd(*counts)
     assert selection_left.obd == selection_right.obd
     assert selection_left.mtd == selection_right.mtd
+
+
+def test_three_plus_three_run_in_validation_and_one_of_three_decisions():
+    # Requires toxicity_limit == 0.25 and boolean flag.
+    with pytest.raises(ValueError, match="0.25"):
+        BOIN12Design(0.30, 0.25, three_plus_three_run_in=True)
+    with pytest.raises(ValueError, match="boolean"):
+        BOIN12Design(0.25, 0.25, three_plus_three_run_in=1)  # type: ignore[arg-type]
+
+    plain = BOIN12Design(0.25, 0.25, three_plus_three_run_in=False)
+    run_in = BOIN12Design(0.25, 0.25, three_plus_three_run_in=True)
+
+    # Low efficacy (0/3) at D2 with 1/3 DLT: plain de-escalates to D1; run-in escalates to D3.
+    low_plain = plain.next_dose([3, 3, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 0, 0, 0], current_dose=2)
+    low_run_in = run_in.next_dose([3, 3, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 0, 0, 0], current_dose=2)
+    assert low_plain.action == "deescalate" and low_plain.next_dose == 1
+    assert low_run_in.action == "escalate" and low_run_in.next_dose == 3
+
+    # High efficacy (3/3) at D2 with 1/3 DLT: plain de-escalates to D1; run-in stays at D2.
+    high_plain = plain.next_dose([3, 3, 0, 0, 0], [0, 1, 0, 0, 0], [0, 3, 0, 0, 0], current_dose=2)
+    high_run_in = run_in.next_dose(
+        [3, 3, 0, 0, 0], [0, 1, 0, 0, 0], [0, 3, 0, 0, 0], current_dose=2
+    )
+    assert high_plain.action == "deescalate" and high_plain.next_dose == 1
+    assert high_run_in.action == "stay" and high_run_in.next_dose == 2
+
+    # Suppresses de-escalation even if D1 had higher desirability than D2/D3 at 1/3.
+    suppressed = run_in.next_dose([3, 3, 0], [0, 1, 0], [3, 0, 0], current_dose=2)
+    assert suppressed.action == "escalate" and suppressed.next_dose == 3
+
+    # >= 2/3 or >= 2/6 still de-escalates under 3+3 run-in.
+    two_of_three = run_in.next_dose([3, 3, 0], [0, 2, 0], [0, 3, 0], current_dose=2)
+    two_of_six = run_in.next_dose([3, 6, 0], [0, 2, 0], [0, 6, 0], current_dose=2)
+    assert two_of_three.action == "deescalate" and two_of_three.next_dose == 1
+    assert two_of_six.action == "deescalate" and two_of_six.next_dose == 1
+
+    # from_tradeoff forwards three_plus_three_run_in.
+    tradeoff_run_in = BOIN12Design.from_tradeoff(
+        0.25, 0.25, weight=0.5, three_plus_three_run_in=True
+    )
+    assert tradeoff_run_in.three_plus_three_run_in is True

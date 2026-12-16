@@ -76,7 +76,7 @@ def test_initialize_notification_and_ping() -> None:
     assert init_resp["id"] == 1
     result = init_resp["result"]
     assert result["protocolVersion"] == "2024-11-05"
-    assert result["serverInfo"] == {"name": "mdanderson-stats", "version": "0.1.0"}
+    assert result["serverInfo"] == {"name": "mdanderson-stats", "version": "0.2.0"}
     assert set(result["capabilities"]) == {"tools", "resources", "prompts"}
 
     # notifications/initialized must return None (no response frame).

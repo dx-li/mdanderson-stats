@@ -38,10 +38,12 @@ as a Python extension useful for reduced models and reference checks.
 
 There is an ambiguity in the printed article: the likelihood uses time one
 as shorthand for the no-response category, while the explicit toxicity model
-adds a separate failure effect. This implementation retains that effect.
-A response exactly at one has no failure effect. The
-[source record](cibolus-sources.json) documents this resolution; it is not a
-claim of equivalence to the original executable.
+adds a separate failure effect (`beta4`). Verification against the official
+`CiBolus.exe` v1.1 binary (archive `CIBOLUS_V1.1.zip`, SHA-256
+`fc6d32fd68f96e5d73d0ae6ac9079c93d3497203a5ae2a34a838dc44cb63e225`) confirmed
+that `BACI_Likelihood::ComputeAllMarginalCDF` adds `beta4` **exclusively** on
+the no-response (`> 120 min`) category and omits it on all response intervals
+`t <= 1.0`, matching this implementation identically.
 
 ## Prediction and allocation
 
@@ -216,6 +218,38 @@ and simulation interfaces into reusable study specifications and reports:
   (`save_json`, `load_cibolus_study_spec`, `load_cibolus_study_report`) and
   escaped self-contained HTML design/OC/conduct reports (`to_html`, `save_html`).
 
-Automatic variance selection, calendar and pending-outcome conduct, and native
-executable parity remain open. The article and original executable are not
-bundled.
+## Official `CiBolus v1.1` desktop bundle verification and parsers
+
+Direct verification of the official `CiBolus v1.1` archive (`CIBOLUS_V1.1.zip`,
+SHA-256 `fc6d32fd68f96e5d73d0ae6ac9079c93d3497203a5ae2a34a838dc44cb63e225`)
+under Docker+Wine confirmed the exact v1.1 desktop scope and contracts
+(captured in `tests/fixtures/cibolus-native-reference.json`):
+
+- **Exact v1.1 parameter order and prior:** `CiBolus_ModelParameterIndices.txt`
+  lists `alpha_0..alpha_5, beta_0..beta_4` matching `cibolus_parameter_names()`.
+  `cibolus_native_prior()` exposes the 3-decimal `CiBolus_PriorMeans_Manuscript.txt`
+  values alongside the 2-decimal `cibolus_published_prior()`.
+- **Exact v1.1 scope:** `CiBolus_TrialParams.txt` contains only four lines
+  (`NumPatients`, `CohortSize`, `MinProbEff EffCutoff`, `MaxProbTox ToxCutoff`).
+  Version 1.1 includes **no** configurable calendar/pending-outcome conduct and
+  **no** automatic prior-variance search.
+- **Desktop file parsers:** `mdanderson_stats.cibolus_study` provides
+  `parse_cibolus_dose_levels`, `parse_cibolus_default_utility`,
+  `parse_cibolus_utility_text`, `parse_cibolus_prior_means`,
+  `parse_cibolus_prior_sd`, `parse_cibolus_trial_params`,
+  `parse_cibolus_scenario_text`, `parse_cibolus_patient_data`,
+  `read_cibolus_desktop_bundle`, and `read_cibolus_desktop_directory`.
+  `CiBolusDesktopScenario.to_joint()` reproduces `CiBolus.exe` v1.1's live
+  Scenario 1 piecewise-linear efficacy interpolation, extra failure-toxicity
+  term (`0.0346856`), and true utilities (`46.8525`–`70.5928`). Bundled
+  `CiBolus_Scenario_2.txt` has swapped dose indices that `CiBolus.exe` rejects
+  at line 3; `read_cibolus_desktop_bundle(..., strict_scenarios=True)` rejects
+  it identically while `strict_scenarios=False` skips it with a recorded note.
+- **Selector profiles (`safe` vs `legacy_1_1`):** `cibolus_decision` defaults
+  to `profile="safe"` (pure posterior screening, unrestricted final selection,
+  lexicographic `(conc, bolus)` tie-breaks) and exposes `profile="legacy_1_1"`
+  reproducing `CiBolus.exe` v1.1's `BACI_Selector` observed-count gates
+  (`min_patients=6`, `min_failures=6`, `min_toxicities=3`), no-skip final
+  envelope, and `(bolus, conc)` tie-break order.
+
+The article and original executable are not bundled.

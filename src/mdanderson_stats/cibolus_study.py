@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from numbers import Real
@@ -42,6 +43,7 @@ from .cibolus import (
     CiBolusObservation,
     CiBolusPrior,
     _prediction_inputs,
+    cibolus_native_prior,
     cibolus_published_prior,
 )
 from .cibolus_decision import CiBolusDecision, cibolus_decision
@@ -63,13 +65,16 @@ _MAX_SCENARIOS = 30
 _DEFAULT_NOTES: tuple[str, ...] = (
     "Posterior summaries use serial elliptical slice sampling (fit_cibolus), an explicit "
     "Python alternative to the paper's mode-initialized coordinate-wise Gibbs scheme.",
-    "Operating characteristics assume complete interval-response and toxicity outcomes "
-    "at each cohort boundary; calendar accrual and pending 48-hour toxicity ascertainment "
-    "are not modeled.",
+    "Verified against CiBolus.exe v1.1 (archive SHA-256 "
+    "fc6d32fd68f96e5d73d0ae6ac9079c93d3497203a5ae2a34a838dc44cb63e225): the native "
+    "likelihood retains the beta4 failure-toxicity term exclusively on the >120 min "
+    "no-response category, matching cibolus.py; v1.1 includes no calendar/pending-outcome "
+    "conduct and no automatic prior-variance search.",
     "Safety screening uses conditional toxicity for response at time 1, distinct from "
-    "marginal toxicity and failure toxicity, following Thall et al. (2011).",
-    "Exact utility ties select lowest concentration then lowest bolus fraction as an "
-    "explicit Python convention; no native CiBolus executable parity is claimed.",
+    "marginal toxicity and failure toxicity, following Thall et al. (2011) and CiBolus v1.1.",
+    "Default profile='safe' applies pure posterior screening and lexicographic "
+    "(concentration, bolus) ties; verified CiBolus.exe v1.1 observed-count gates and "
+    "no-skip final envelope are available via profile='legacy_1_1' in cibolus_decision.",
 )
 
 
@@ -1337,9 +1342,537 @@ def load_cibolus_study_report(path: str | Path) -> CiBolusStudyReport:
     return CiBolusStudyReport.from_dict(payload)
 
 
+_MAX_DESKTOP_TEXT_BYTES = 2_000_000
+_MAX_DESKTOP_BUNDLE_FILES = 64
+_DEFAULT_CONCENTRATIONS_BY_COUNT: dict[int, tuple[float, ...]] = {
+    4: (0.20, 0.30, 0.40, 0.50),
+}
+_DEFAULT_BOLUS_BY_COUNT: dict[int, tuple[float, ...]] = {
+    1: (0.10,),
+    2: (0.10, 0.20),
+}
+_DEFAULT_ENDPOINTS_8 = tuple((k + 1) / 8.0 for k in range(8))
+_DEFAULT_FAILURE_TOX_EXTRA = float(-np.log((1.0 - 0.15) / (1.0 - 0.12)))
+
+
+def _desktop_lines(text: str, name: str) -> list[list[str]]:
+    if not isinstance(text, str) or len(text.encode("utf-8")) > _MAX_DESKTOP_TEXT_BYTES:
+        raise ValueError(f"{name} must be a bounded text string")
+    cleaned = text[1:] if text.startswith("\ufeff") else text
+    return [
+        line.split()
+        for line in cleaned.splitlines()
+        if line.strip() and not line.lstrip().startswith("%")
+    ]
+
+
+def parse_cibolus_dose_levels(text: str) -> tuple[int, int]:
+    """Parse ``CiBolus_DoseLevels.txt`` returning ``(num_concentrations, num_bolus)``."""
+    tokens = [tok for row in _desktop_lines(text, "CiBolus_DoseLevels.txt") for tok in row]
+    if len(tokens) != 2:
+        raise ValueError("CiBolus_DoseLevels.txt must contain two integers: concentrations, bolus")
+    try:
+        raw = [float(t) for t in tokens]
+    except ValueError as exc:
+        raise ValueError("CiBolus_DoseLevels.txt contains nonnumeric values") from exc
+    if any(not np.isfinite(v) or v != int(v) for v in raw):
+        raise ValueError("CiBolus_DoseLevels.txt values must be finite integers")
+    n_conc = _strict_int(int(raw[0]), "num_concentrations", 1, 20)
+    n_bolus = _strict_int(int(raw[1]), "num_bolus", 1, 2)
+    return n_conc, n_bolus
+
+
+def parse_cibolus_default_utility(text: str) -> int:
+    """Parse ``CiBolus_DefaultUtility.txt`` returning the utility identifier (1..3)."""
+    tokens = [tok for row in _desktop_lines(text, "CiBolus_DefaultUtility.txt") for tok in row]
+    if len(tokens) != 1:
+        raise ValueError("CiBolus_DefaultUtility.txt must contain a single integer identifier")
+    try:
+        val = float(tokens[0])
+    except ValueError as exc:
+        raise ValueError("CiBolus_DefaultUtility.txt identifier must be numeric") from exc
+    if not np.isfinite(val) or val != int(val):
+        raise ValueError("CiBolus_DefaultUtility.txt identifier must be an integer")
+    return _strict_int(int(val), "utility_identifier", 1, 3)
+
+
+def parse_cibolus_utility_text(text: str) -> FloatArray:
+    """Parse ``CiBolus_Utility_<id>.txt`` (20 rows: ``<eff 0..9> <tox 0..1> <val>``)."""
+    rows = _desktop_lines(text, "CiBolus_Utility.txt")
+    if len(rows) != 20:
+        raise ValueError("CiBolus utility file must contain exactly 20 rows (10 eff x 2 tox)")
+    grid = np.full((10, 2), np.nan, dtype=np.float64)
+    for idx, row in enumerate(rows, start=1):
+        if len(row) != 3:
+            raise ValueError(f"CiBolus utility row {idx} must have 3 columns: eff tox value")
+        try:
+            e_raw, t_raw, u_raw = float(row[0]), float(row[1]), float(row[2])
+        except ValueError as exc:
+            raise ValueError(f"CiBolus utility row {idx} contains nonnumeric values") from exc
+        if (
+            not np.isfinite(e_raw)
+            or e_raw != int(e_raw)
+            or not 0 <= int(e_raw) <= 9
+            or not np.isfinite(t_raw)
+            or t_raw != int(t_raw)
+            or int(t_raw) not in (0, 1)
+            or not np.isfinite(u_raw)
+            or not 0.0 <= u_raw <= 100.0
+        ):
+            raise ValueError(f"CiBolus utility row {idx} has out-of-range indices or value")
+        e_i, t_i = int(e_raw), int(t_raw)
+        if not np.isnan(grid[e_i, t_i]):
+            raise ValueError(f"duplicate utility entry for eff={e_i}, tox={t_i}")
+        grid[e_i, t_i] = u_raw
+    if np.any(np.isnan(grid)):
+        raise ValueError("CiBolus utility file is missing one or more (eff, tox) cells")
+    return _readonly_float(grid)
+
+
+def parse_cibolus_prior_means(text: str) -> FloatArray:
+    """Parse ``CiBolus_PriorMeans.txt`` (11 log-means: ``alpha_0..alpha_5, beta_0..beta_4``)."""
+    tokens = [tok for row in _desktop_lines(text, "CiBolus_PriorMeans.txt") for tok in row]
+    if len(tokens) != 11:
+        raise ValueError("CiBolus_PriorMeans.txt must contain exactly 11 numeric values")
+    try:
+        vals = [float(tok) for tok in tokens]
+    except ValueError as exc:
+        raise ValueError("CiBolus_PriorMeans.txt contains nonnumeric values") from exc
+    arr = finite(vals, "prior_means")
+    return _readonly_float(arr)
+
+
+def parse_cibolus_prior_sd(text: str) -> FloatArray:
+    """Parse ``CiBolus_PriorStdDev.txt`` (single scalar broadcast to 11, or 11 SDs)."""
+    tokens = [tok for row in _desktop_lines(text, "CiBolus_PriorStdDev.txt") for tok in row]
+    if len(tokens) not in (1, 11):
+        raise ValueError("CiBolus_PriorStdDev.txt must contain 1 scalar or 11 numeric values")
+    try:
+        vals = [float(tok) for tok in tokens]
+    except ValueError as exc:
+        raise ValueError("CiBolus_PriorStdDev.txt contains nonnumeric values") from exc
+    arr = finite(vals, "prior_sd")
+    if np.any(arr < 0.0):
+        raise ValueError("CiBolus prior standard deviations must be nonnegative")
+    if arr.size == 1:
+        arr = np.full(11, float(arr[0]), dtype=np.float64)
+    return _readonly_float(arr)
+
+
+def parse_cibolus_trial_params(text: str) -> dict[str, float]:
+    """Parse the exact 4-line ``CiBolus v1.1`` ``CiBolus_TrialParams.txt`` format.
+
+    Lines:
+        1. ``NumPatients``
+        2. ``CohortSize``
+        3. ``MinProbEff EffCutoff``
+        4. ``MaxProbTox ToxCutoff``
+    """
+    rows = _desktop_lines(text, "CiBolus_TrialParams.txt")
+    if len(rows) != 4:
+        raise ValueError("CiBolus_TrialParams.txt must contain exactly 4 nonempty lines")
+    if len(rows[0]) != 1 or len(rows[1]) != 1 or len(rows[2]) != 2 or len(rows[3]) != 2:
+        raise ValueError("CiBolus_TrialParams.txt must have 1, 1, 2, 2 numeric tokens per line")
+    try:
+        n_raw = float(rows[0][0])
+        c_raw = float(rows[1][0])
+        eff_lim, eff_cut = float(rows[2][0]), float(rows[2][1])
+        tox_lim, tox_cut = float(rows[3][0]), float(rows[3][1])
+    except ValueError as exc:
+        raise ValueError("CiBolus_TrialParams.txt contains nonnumeric values") from exc
+    if (
+        not np.isfinite(n_raw)
+        or n_raw != int(n_raw)
+        or not np.isfinite(c_raw)
+        or c_raw != int(c_raw)
+    ):
+        raise ValueError("NumPatients and CohortSize must be finite integers")
+    n_patients = _strict_int(int(n_raw), "NumPatients", 1, 400)
+    cohort_size = _strict_int(int(c_raw), "CohortSize", 1, n_patients)
+    for label, val in (
+        ("efficacy_limit", eff_lim),
+        ("efficacy_cutoff", eff_cut),
+        ("toxicity_limit", tox_lim),
+        ("toxicity_cutoff", tox_cut),
+    ):
+        if not np.isfinite(val) or not 0.0 <= val <= 1.0:
+            raise ValueError(f"{label} must lie in [0, 1]")
+    return {
+        "n_patients": float(n_patients),
+        "cohort_size": float(cohort_size),
+        "efficacy_limit": float(eff_lim),
+        "efficacy_cutoff": float(eff_cut),
+        "toxicity_limit": float(tox_lim),
+        "toxicity_cutoff": float(tox_cut),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class CiBolusDesktopScenario:
+    """Parsed ``CiBolus_Scenario_<id>.txt`` truth specification.
+
+    Supports both 6-column rows (linear interpolation across ``[0, 1]``) and
+    7-column rows supplying an explicit midpoint ``Pr_E(0.5)`` (piecewise linear
+    across ``[0, 0.5]`` and ``[0.5, 1.0]``, matching ``CiBolus.exe`` v1.1).
+    """
+
+    identifier: int
+    response_zero: FloatArray
+    response_one: FloatArray
+    toxicity_zero: FloatArray
+    toxicity_one: FloatArray
+    response_half: FloatArray | None = None
+
+    def to_joint(
+        self,
+        *,
+        failure_tox_extra: float = _DEFAULT_FAILURE_TOX_EXTRA,
+        failure_tox_factor: float = 1.0,
+    ) -> FloatArray:
+        """Build the ``(n_conc, n_bolus, 10, 2)`` joint table matching ``CiBolus.exe`` v1.1."""
+        extra = _strict_float(failure_tox_extra, "failure_tox_extra")
+        factor = _strict_float(failure_tox_factor, "failure_tox_factor")
+        if extra < 0.0 or factor < 0.0:
+            raise ValueError("failure_tox_extra and failure_tox_factor must be nonnegative")
+        n_c, n_b = self.response_zero.shape
+        ts = np.linspace(0.0, 1.0, 9)
+        em = (
+            0.5 * (self.response_zero + self.response_one)
+            if self.response_half is None
+            else self.response_half
+        )
+        cdf_e = np.empty((n_c, n_b, 9), dtype=np.float64)
+        for k, t in enumerate(ts):
+            if t <= 0.5:
+                cdf_e[:, :, k] = self.response_zero + (em - self.response_zero) * (t / 0.5)
+            else:
+                cdf_e[:, :, k] = em + (self.response_one - em) * ((t - 0.5) / 0.5)
+        p_e = np.empty((n_c, n_b, 10), dtype=np.float64)
+        p_e[:, :, 0] = cdf_e[:, :, 0]
+        p_e[:, :, 1:9] = np.diff(cdf_e, axis=2)
+        p_e[:, :, 9] = 1.0 - cdf_e[:, :, 8]
+
+        p_t = np.empty((n_c, n_b, 10), dtype=np.float64)
+        for k, t in enumerate(ts):
+            p_t[:, :, k] = self.toxicity_zero + (self.toxicity_one - self.toxicity_zero) * t
+        p_t[:, :, 9] = 1.0 - (1.0 - self.toxicity_one) * np.exp(-(extra * factor))
+
+        joint = np.empty((n_c, n_b, 10, 2), dtype=np.float64)
+        joint[:, :, :, 0] = p_e * (1.0 - p_t)
+        joint[:, :, :, 1] = p_e * p_t
+        return _readonly_float(joint)
+
+
+def parse_cibolus_scenario_text(
+    text: str,
+    *,
+    identifier: int,
+    num_concentrations: int = 4,
+    num_bolus: int = 2,
+) -> CiBolusDesktopScenario:
+    """Parse ``CiBolus_Scenario_<id>.txt`` with strict index and probability validation."""
+    ident = _strict_int(identifier, "identifier", 1, 9999)
+    n_c = _strict_int(num_concentrations, "num_concentrations", 1, 20)
+    n_b = _strict_int(num_bolus, "num_bolus", 1, 2)
+    rows = _desktop_lines(text, f"CiBolus_Scenario_{ident}.txt")
+    if len(rows) != n_c * n_b:
+        raise ValueError(
+            f"CiBolus_Scenario_{ident}.txt must have {n_c * n_b} rows; got {len(rows)}"
+        )
+    e0 = np.full((n_c, n_b), np.nan, dtype=np.float64)
+    e1 = np.full((n_c, n_b), np.nan, dtype=np.float64)
+    t0 = np.full((n_c, n_b), np.nan, dtype=np.float64)
+    t1 = np.full((n_c, n_b), np.nan, dtype=np.float64)
+    em = np.full((n_c, n_b), np.nan, dtype=np.float64)
+    has_mid = False
+    for line_no, row in enumerate(rows, start=1):
+        if len(row) not in (6, 7):
+            raise ValueError(
+                f"CiBolus_Scenario_{ident}.txt line {line_no} must have 6 or 7 columns"
+            )
+        try:
+            vals = [float(tok) for tok in row]
+        except ValueError as exc:
+            raise ValueError(
+                f"CiBolus_Scenario_{ident}.txt line {line_no} contains nonnumeric values"
+            ) from exc
+        if any(not np.isfinite(v) for v in vals):
+            raise ValueError(f"CiBolus_Scenario_{ident}.txt line {line_no} must be finite")
+        c_raw, b_raw = vals[0], vals[1]
+        if (
+            c_raw != int(c_raw)
+            or b_raw != int(b_raw)
+            or not 1 <= int(c_raw) <= n_c
+            or not 1 <= int(b_raw) <= n_b
+        ):
+            raise ValueError(
+                f"Invalid input in CiBolus_Scenario_{ident}.txt at line {line_no}: "
+                f"indices ({c_raw:g}, {b_raw:g}) outside 1..{n_c} x 1..{n_b}"
+            )
+        ci, bi = int(c_raw) - 1, int(b_raw) - 1
+        if not np.isnan(e0[ci, bi]):
+            raise ValueError(f"duplicate scenario cell ({ci + 1}, {bi + 1})")
+        ve0, ve1, vt0, vt1 = vals[2], vals[3], vals[4], vals[5]
+        if not (0.0 <= ve0 <= ve1 <= 1.0 and 0.0 <= vt0 <= vt1 <= 1.0):
+            raise ValueError(
+                f"CiBolus_Scenario_{ident}.txt line {line_no} probabilities "
+                "must be monotone in [0,1]"
+            )
+        e0[ci, bi], e1[ci, bi], t0[ci, bi], t1[ci, bi] = ve0, ve1, vt0, vt1
+        if len(vals) == 7:
+            has_mid = True
+            vmid = vals[6]
+            if not ve0 <= vmid <= ve1:
+                raise ValueError(
+                    f"CiBolus_Scenario_{ident}.txt line {line_no} midpoint {vmid} "
+                    f"outside [{ve0}, {ve1}]"
+                )
+            em[ci, bi] = vmid
+    if np.any(np.isnan(e0)):
+        raise ValueError(f"CiBolus_Scenario_{ident}.txt is missing one or more dose cells")
+    half_arr: FloatArray | None = None
+    if has_mid:
+        if np.any(np.isnan(em)):
+            em = np.where(np.isnan(em), 0.5 * (e0 + e1), em)
+        half_arr = _readonly_float(em)
+    return CiBolusDesktopScenario(
+        identifier=ident,
+        response_zero=_readonly_float(e0),
+        response_one=_readonly_float(e1),
+        toxicity_zero=_readonly_float(t0),
+        toxicity_one=_readonly_float(t1),
+        response_half=half_arr,
+    )
+
+
+def parse_cibolus_patient_data(
+    text: str,
+    *,
+    concentrations: ArrayLike = (0.20, 0.30, 0.40, 0.50),
+    bolus_fractions: ArrayLike = (0.10, 0.20),
+) -> tuple[CiBolusObservation, ...]:
+    """Parse a ``CiBolus v1.1`` patient file (``<pid> <c_idx> <b_idx> <eff 0..9> <tox 0..1>``)."""
+    concs = finite(concentrations, "concentrations")
+    bols = finite(bolus_fractions, "bolus_fractions")
+    if concs.ndim != 1 or concs.size < 1 or np.any(concs <= 0.0):
+        raise ValueError("concentrations must be a nonempty 1D array of positive values")
+    if bols.ndim != 1 or bols.size < 1 or np.any((bols < 0.0) | (bols > 1.0)):
+        raise ValueError("bolus_fractions must be a nonempty 1D array in [0, 1]")
+    rows = _desktop_lines(text, "CiBolus patient data")
+    if len(rows) > 400:
+        raise ValueError("CiBolus patient data supports at most 400 patients")
+    observations: list[CiBolusObservation] = []
+    prev_pid = 0
+    for line_no, row in enumerate(rows, start=1):
+        if len(row) != 5:
+            raise ValueError(f"patient row {line_no} must have 5 integer columns")
+        try:
+            raw = [float(tok) for tok in row]
+        except ValueError as exc:
+            raise ValueError(f"patient row {line_no} contains nonnumeric values") from exc
+        if any(not np.isfinite(v) or v != int(v) for v in raw):
+            raise ValueError(f"patient row {line_no} fields must be finite integers")
+        pid, ci, bi, eff, tox = (int(v) for v in raw)
+        if pid <= prev_pid:
+            raise ValueError(f"patient IDs must strictly increase (row {line_no})")
+        prev_pid = pid
+        if not (1 <= ci <= concs.size and 1 <= bi <= bols.size):
+            raise ValueError(f"patient row {line_no} dose indices ({ci}, {bi}) out of range")
+        if not (0 <= eff <= 9 and tox in (0, 1)):
+            raise ValueError(f"patient row {line_no} eff/tox ({eff}, {tox}) out of range")
+        c_val = float(concs[ci - 1])
+        q_val = float(bols[bi - 1])
+        if eff == 0:
+            observations.append(CiBolusObservation(c_val, q_val, "bolus", bool(tox)))
+        elif 1 <= eff <= 8:
+            observations.append(
+                CiBolusObservation(
+                    c_val, q_val, "interval", bool(tox), lower=(eff - 1) / 8.0, upper=eff / 8.0
+                )
+            )
+        else:
+            observations.append(CiBolusObservation(c_val, q_val, "failure", bool(tox)))
+    return tuple(observations)
+
+
+@dataclass(frozen=True, slots=True)
+class CiBolusDesktopBundle:
+    """Parsed official ``CiBolus v1.1`` desktop input bundle."""
+
+    spec: CiBolusStudySpec
+    utility_identifier: int
+    scenarios: tuple[CiBolusDesktopScenario, ...] = ()
+    observations: tuple[CiBolusObservation, ...] = ()
+    skipped_scenarios: tuple[tuple[int, str], ...] = ()
+    input_notes: tuple[str, ...] = ()
+
+    def scenario(self, identifier: int) -> CiBolusDesktopScenario:
+        ident = _strict_int(identifier, "identifier", 1, 9999)
+        for item in self.scenarios:
+            if item.identifier == ident:
+                return item
+        raise KeyError(f"scenario {ident} not found in CiBolus desktop bundle")
+
+
+def read_cibolus_desktop_bundle(
+    files: Mapping[str, str],
+    *,
+    patient_text: str | None = None,
+    utility_identifier: int | None = None,
+    concentrations: ArrayLike | None = None,
+    bolus_fractions: ArrayLike | None = None,
+    strict_scenarios: bool = True,
+    title: str = "CiBolus v1.1 Desktop Bundle",
+) -> CiBolusDesktopBundle:
+    """Read an explicit filename-to-text ``CiBolus v1.1`` desktop bundle.
+
+    Accepts either standard runtime filenames (``CiBolus_DoseLevels.txt``,
+    ``CiBolus_PriorMeans.txt``, ``CiBolus_PriorStdDev.txt``,
+    ``CiBolus_DefaultUtility.txt``, ``CiBolus_Utility_<id>.txt``,
+    ``CiBolus_TrialParams.txt``) or the ``*_Manuscript.txt`` archive copies.
+    """
+    if not isinstance(files, Mapping) or len(files) > _MAX_DESKTOP_BUNDLE_FILES:
+        raise ValueError("files must be a bounded filename/text mapping")
+    if any(not isinstance(k, str) or not isinstance(v, str) for k, v in files.items()):
+        raise ValueError("bundle keys and values must be strings")
+
+    def resolve(primary: str, fallback: str | None = None) -> tuple[str, str]:
+        if primary in files:
+            return primary, files[primary]
+        if fallback is not None and fallback in files:
+            return fallback, files[fallback]
+        raise ValueError(f"missing required CiBolus desktop input {primary}")
+
+    notes: list[str] = []
+    _, dl_txt = resolve("CiBolus_DoseLevels.txt", "CiBolus_DoseLevels_Manuscript.txt")
+    n_conc, n_bolus = parse_cibolus_dose_levels(dl_txt)
+
+    if concentrations is None:
+        if n_conc not in _DEFAULT_CONCENTRATIONS_BY_COUNT:
+            raise ValueError(f"supply explicit concentrations for num_concentrations={n_conc}")
+        conc_arr = np.array(_DEFAULT_CONCENTRATIONS_BY_COUNT[n_conc], dtype=np.float64)
+    else:
+        conc_arr = finite(concentrations, "concentrations")
+        if conc_arr.shape != (n_conc,):
+            raise ValueError("concentrations length must match CiBolus_DoseLevels.txt")
+
+    if bolus_fractions is None:
+        if n_bolus not in _DEFAULT_BOLUS_BY_COUNT:
+            raise ValueError(f"supply explicit bolus_fractions for num_bolus={n_bolus}")
+        bol_arr = np.array(_DEFAULT_BOLUS_BY_COUNT[n_bolus], dtype=np.float64)
+    else:
+        bol_arr = finite(bolus_fractions, "bolus_fractions")
+        if bol_arr.shape != (n_bolus,):
+            raise ValueError("bolus_fractions length must match CiBolus_DoseLevels.txt")
+
+    _, du_txt = resolve("CiBolus_DefaultUtility.txt", "CiBolus_DefaultUtility_Manuscript.txt")
+    default_uid = parse_cibolus_default_utility(du_txt)
+    chosen_uid = (
+        default_uid
+        if utility_identifier is None
+        else _strict_int(utility_identifier, "utility_identifier", 1, 3)
+    )
+    if chosen_uid != default_uid:
+        notes.append(f"Selected utility {chosen_uid} instead of default utility {default_uid}.")
+    _, u_txt = resolve(
+        f"CiBolus_Utility_{chosen_uid}.txt", f"CiBolus_Utility_{chosen_uid}_Manuscript.txt"
+    )
+    utility = parse_cibolus_utility_text(u_txt)
+
+    _, pm_txt = resolve("CiBolus_PriorMeans.txt", "CiBolus_PriorMeans_Manuscript.txt")
+    _, ps_txt = resolve("CiBolus_PriorStdDev.txt", "CiBolus_PriorStdDev_Manuscript.txt")
+    prior = CiBolusPrior(parse_cibolus_prior_means(pm_txt), parse_cibolus_prior_sd(ps_txt))
+
+    _, tp_txt = resolve("CiBolus_TrialParams.txt", "CiBolus_TrialParams_Manuscript.txt")
+    tp = parse_cibolus_trial_params(tp_txt)
+
+    scenarios: list[CiBolusDesktopScenario] = []
+    skipped: list[tuple[int, str]] = []
+    for fname, text in sorted(files.items()):
+        match = re.fullmatch(r"CiBolus_Scenario_(\d+)\.txt", fname)
+        if match is None:
+            continue
+        sc_id = int(match.group(1))
+        try:
+            scenarios.append(
+                parse_cibolus_scenario_text(
+                    text, identifier=sc_id, num_concentrations=n_conc, num_bolus=n_bolus
+                )
+            )
+        except ValueError as exc:
+            if strict_scenarios:
+                raise
+            skipped.append((sc_id, str(exc)))
+            notes.append(f"Skipped invalid bundled scenario {sc_id}: {exc}")
+
+    observations: tuple[CiBolusObservation, ...] = ()
+    if patient_text is not None:
+        observations = parse_cibolus_patient_data(
+            patient_text, concentrations=conc_arr, bolus_fractions=bol_arr
+        )
+
+    spec = CiBolusStudySpec(
+        title=title,
+        concentrations=conc_arr,
+        bolus_fractions=bol_arr,
+        endpoints=np.array(_DEFAULT_ENDPOINTS_8, dtype=np.float64),
+        utility=utility,
+        prior=prior,
+        n_patients=int(tp["n_patients"]),
+        cohort_size=int(tp["cohort_size"]),
+        starting=(0, 0),
+        toxicity_limit=float(tp["toxicity_limit"]),
+        toxicity_cutoff=float(tp["toxicity_cutoff"]),
+        efficacy_limit=float(tp["efficacy_limit"]),
+        efficacy_cutoff=float(tp["efficacy_cutoff"]),
+    )
+    return CiBolusDesktopBundle(
+        spec=spec,
+        utility_identifier=chosen_uid,
+        scenarios=tuple(sorted(scenarios, key=lambda s: s.identifier)),
+        observations=observations,
+        skipped_scenarios=tuple(skipped),
+        input_notes=tuple(notes),
+    )
+
+
+def read_cibolus_desktop_directory(
+    directory: str | Path,
+    *,
+    patient_path: str | Path | None = None,
+    utility_identifier: int | None = None,
+    concentrations: ArrayLike | None = None,
+    bolus_fractions: ArrayLike | None = None,
+    strict_scenarios: bool = False,
+    title: str = "CiBolus v1.1 Desktop Bundle",
+) -> CiBolusDesktopBundle:
+    """Read official ``CiBolus_*.txt`` files from a local directory."""
+    folder = Path(directory)
+    if not folder.is_dir():
+        raise ValueError(f"not a directory: {folder}")
+    matched = sorted(p for p in folder.glob("CiBolus_*.txt") if p.is_file())
+    if len(matched) > _MAX_DESKTOP_BUNDLE_FILES:
+        raise ValueError("directory contains more CiBolus_*.txt files than supported")
+    files = {p.name: p.read_text(encoding="utf-8-sig") for p in matched}
+    patient_text = (
+        None if patient_path is None else Path(patient_path).read_text(encoding="utf-8-sig")
+    )
+    return read_cibolus_desktop_bundle(
+        files,
+        patient_text=patient_text,
+        utility_identifier=utility_identifier,
+        concentrations=concentrations,
+        bolus_fractions=bolus_fractions,
+        strict_scenarios=strict_scenarios,
+        title=title,
+    )
+
+
 __all__ = [
     "CiBolusConductRecord",
     "CiBolusConductStep",
+    "CiBolusDesktopBundle",
+    "CiBolusDesktopScenario",
     "CiBolusReportScenario",
     "CiBolusScenarioOCSummary",
     "CiBolusStudyReport",
@@ -1350,8 +1883,19 @@ __all__ = [
     "cibolus_iatpa_table1_spec",
     "cibolus_iatpa_table2a_elicitation",
     "cibolus_iatpa_table4_first12_observations",
+    "cibolus_native_prior",
     "cibolus_next_decision",
     "load_cibolus_study_report",
     "load_cibolus_study_spec",
+    "parse_cibolus_default_utility",
+    "parse_cibolus_dose_levels",
+    "parse_cibolus_patient_data",
+    "parse_cibolus_prior_means",
+    "parse_cibolus_prior_sd",
+    "parse_cibolus_scenario_text",
+    "parse_cibolus_trial_params",
+    "parse_cibolus_utility_text",
+    "read_cibolus_desktop_bundle",
+    "read_cibolus_desktop_directory",
     "summarize_cibolus_oc",
 ]

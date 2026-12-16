@@ -98,6 +98,18 @@ def cibolus_published_prior() -> CiBolusPrior:
     )
 
 
+def cibolus_native_prior() -> CiBolusPrior:
+    """Three-decimal prior bundled in ``CiBolus v1.1`` (``CiBolus_PriorMeans_Manuscript.txt``).
+
+    Matches ``CiBolus_ModelParameterIndices.txt`` (``alpha_0..alpha_5``, ``beta_0..beta_4``)
+    from archive SHA-256 ``fc6d32fd68f96e5d73d0ae6ac9079c93d3497203a5ae2a34a838dc44cb63e225``.
+    """
+    return CiBolusPrior(
+        [-1.044, -1.603, -7.245, -4.74, -2.852, 2.368, -6.104, -3.786, -7.048, -5.421, -7.882],
+        [9.0] * 11,
+    )
+
+
 @dataclass(frozen=True)
 class CiBolusObservation:
     """One patient's response interval/type and binary toxicity outcome.

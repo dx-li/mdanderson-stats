@@ -177,15 +177,16 @@ def simulate_iboin_report(
     cohort_size: int,
     max_patients: int,
     repetitions: int,
-    prior_mode: Literal["none", "original", "effective"],
-    isotonic_weights: Literal["patients", "effective", "equal"] | ArrayLike,
+    prior_mode: Literal["none", "original", "effective"] = "original",
+    isotonic_weights: Literal["patients", "effective", "equal", "inverse_variance"]
+    | ArrayLike = "inverse_variance",
     seed: int | None = None,
     trial_seeds: ArrayLike | None = None,
     starting_dose: int = 1,
     titration: bool = True,
     titration_cap: int | None = None,
     eligible_doses: ArrayLike | None = None,
-    tie_policy: Literal["lowest", "highest"] = "lowest",
+    tie_policy: Literal["lowest", "highest", "boin"] | None = None,
     enforce_deescalation_boundary: bool = False,
     max_total_work: int = 1_000_000,
     max_total_storage_bytes: int = 128 * 1024 * 1024,
@@ -213,6 +214,15 @@ def simulate_iboin_report(
     _, cohort, start, use_titration, cap, maximum = _conduct_settings(
         snapshot, cohort_size, starting_dose, titration, titration_cap, max_patients
     )
+    resolved_tie_policy = (
+        (
+            "boin"
+            if isinstance(isotonic_weights, str) and isotonic_weights == "inverse_variance"
+            else "lowest"
+        )
+        if tie_policy is None
+        else tie_policy
+    )
     settings: dict[str, Any] = dict(
         grade2_probability=grade2,
         dlt_probability=dlt,
@@ -225,7 +235,7 @@ def simulate_iboin_report(
         titration=use_titration,
         titration_cap=cap if use_titration else None,
         eligible_doses=eligible,
-        tie_policy=tie_policy,
+        tie_policy=resolved_tie_policy,
         enforce_deescalation_boundary=enforce_deescalation_boundary,
         max_total_work=max_total_work,
         max_total_storage_bytes=max_total_storage_bytes,

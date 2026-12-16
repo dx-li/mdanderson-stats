@@ -178,3 +178,40 @@ def test_report_preflights_before_simulation(monkeypatch):
             cohort_size=3,
             trials=10_000,
         )
+
+
+def test_single_mtd_report_supports_titration_cap_moderate_toxicity_and_run_in():
+    truth = [[0.05, 0.15, 0.25], [0.15, 0.25, 0.45]]
+    moderate = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]]
+    report_t = comb_report.boin_combination_report(
+        BOINCombDesign(target=0.25),
+        [comb_report.BOINCombReportScenario("S1", truth)],
+        mode="single",
+        cohorts=4,
+        cohort_size=3,
+        trials=15,
+        titration=True,
+        titration_cap=2,
+        moderate_toxicity=moderate,
+        bound_mtd=True,
+        seed=99,
+    )
+    parsed = json.loads(report_t.to_json())
+    assert parsed["inputs"]["titration_cap"] == 2
+    assert parsed["inputs"]["bound_mtd"] is True
+    assert parsed["inputs"]["moderate_toxicity"] == moderate
+    assert "mean_titration_moderate_toxicities" in parsed["scenarios"][0]
+    assert "Titration escalation cap" in report_t.to_html()
+
+    report_r = comb_report.boin_combination_report(
+        BOINCombDesign(target=0.25, three_plus_three_run_in=True),
+        [comb_report.BOINCombReportScenario("S1", truth)],
+        mode="single",
+        cohorts=4,
+        cohort_size=3,
+        trials=10,
+        seed=99,
+    )
+    parsed_r = json.loads(report_r.to_json())
+    assert parsed_r["inputs"]["design"]["three_plus_three_run_in"] is True
+    assert "3+3 design run-in" in report_r.to_html()

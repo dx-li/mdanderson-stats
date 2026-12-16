@@ -1,0 +1,228 @@
+{
+  "schema": "mdanderson-stats.u2oet-native-reference",
+  "version": 1,
+  "provenance": {
+    "executable": "U2OET.exe",
+    "version": "1.8",
+    "archive_sha256": "b40a200f9e93aadbf8b247251a7e548ed6f8fb59a6157a7bafcd819a3c11ec9c",
+    "probe_environment": "scottyhardy/docker-wine:latest (linux/amd64, WINEARCH=win32)",
+    "notes": "Recovered live via U2OET.exe menu option 4 (all 8 bundled examples) and menu option 11 on Model_PDS/2E_2T Example_Data_2E_2T.txt."
+  },
+  "native_parameter_indices": {
+    "pds_2e_2t": [
+      "efficacy.intercept.1",
+      "efficacy.slope.1.1",
+      "efficacy.slope.1.2",
+      "efficacy.log_power.1",
+      "efficacy.log_power.2",
+      "toxicity.intercept.1",
+      "toxicity.slope.1.1",
+      "toxicity.slope.1.2",
+      "toxicity.log_power.1",
+      "toxicity.log_power.2",
+      "efficacy.log_link",
+      "toxicity.log_link",
+      "association"
+    ],
+    "pds_4e_4t": [
+      "efficacy.intercept.1",
+      "efficacy.slope.1.1",
+      "efficacy.intercept.2",
+      "efficacy.slope.2.1",
+      "efficacy.intercept.3",
+      "efficacy.slope.3.1",
+      "efficacy.slope.1.2",
+      "efficacy.slope.2.2",
+      "efficacy.slope.3.2",
+      "efficacy.log_power.1",
+      "efficacy.log_power.2",
+      "toxicity.intercept.1",
+      "toxicity.slope.1.1",
+      "toxicity.intercept.2",
+      "toxicity.slope.2.1",
+      "toxicity.intercept.3",
+      "toxicity.slope.3.1",
+      "toxicity.slope.1.2",
+      "toxicity.slope.2.2",
+      "toxicity.slope.3.2",
+      "toxicity.log_power.1",
+      "toxicity.log_power.2",
+      "efficacy.log_link",
+      "toxicity.log_link",
+      "association"
+    ],
+    "cmi_4e_4t": [
+      "efficacy.intercept.1",
+      "efficacy.slope.1.1",
+      "efficacy.intercept.2",
+      "efficacy.slope.2.1",
+      "efficacy.intercept.3",
+      "efficacy.slope.3.1",
+      "efficacy.slope.1.2",
+      "efficacy.slope.2.2",
+      "efficacy.slope.3.2",
+      "toxicity.intercept.1",
+      "toxicity.slope.1.1",
+      "toxicity.intercept.2",
+      "toxicity.slope.2.1",
+      "toxicity.intercept.3",
+      "toxicity.slope.3.1",
+      "toxicity.slope.1.2",
+      "toxicity.slope.2.2",
+      "toxicity.slope.3.2",
+      "efficacy.interaction",
+      "toxicity.interaction",
+      "efficacy.log_link",
+      "toxicity.log_link",
+      "association"
+    ],
+    "pds_cmi_4e_4t": [
+      "efficacy.intercept.1",
+      "efficacy.slope.1.1",
+      "efficacy.intercept.2",
+      "efficacy.slope.2.1",
+      "efficacy.intercept.3",
+      "efficacy.slope.3.1",
+      "efficacy.slope.1.2",
+      "efficacy.slope.2.2",
+      "efficacy.slope.3.2",
+      "efficacy.log_power.1",
+      "efficacy.log_power.2",
+      "toxicity.intercept.1",
+      "toxicity.slope.1.1",
+      "toxicity.intercept.2",
+      "toxicity.slope.2.1",
+      "toxicity.intercept.3",
+      "toxicity.slope.3.1",
+      "toxicity.slope.1.2",
+      "toxicity.slope.2.2",
+      "toxicity.slope.3.2",
+      "toxicity.log_power.1",
+      "toxicity.log_power.2",
+      "efficacy.interaction",
+      "toxicity.interaction",
+      "efficacy.log_link",
+      "toxicity.log_link",
+      "association"
+    ],
+    "gao_4e_4t": [
+      "efficacy.intercept.1.agent1",
+      "efficacy.slope.1.agent1",
+      "efficacy.intercept.2.agent1",
+      "efficacy.slope.2.agent1",
+      "efficacy.intercept.3.agent1",
+      "efficacy.slope.3.agent1",
+      "efficacy.intercept.1.agent2",
+      "efficacy.slope.1.agent2",
+      "efficacy.intercept.2.agent2",
+      "efficacy.slope.2.agent2",
+      "efficacy.intercept.3.agent2",
+      "efficacy.slope.3.agent2",
+      "efficacy.log_lambda",
+      "efficacy.gamma",
+      "toxicity.intercept.1.agent1",
+      "toxicity.slope.1.agent1",
+      "toxicity.intercept.2.agent1",
+      "toxicity.slope.2.agent1",
+      "toxicity.intercept.3.agent1",
+      "toxicity.slope.3.agent1",
+      "toxicity.intercept.1.agent2",
+      "toxicity.slope.1.agent2",
+      "toxicity.intercept.2.agent2",
+      "toxicity.slope.2.agent2",
+      "toxicity.intercept.3.agent2",
+      "toxicity.slope.3.agent2",
+      "toxicity.log_lambda",
+      "toxicity.gamma",
+      "association"
+    ]
+  },
+  "live_pds_2e_2t_60p": {
+    "doses1": [4.0, 5.0, 6.0],
+    "doses2": [40.0, 60.0, 80.0],
+    "efficacy_levels": 2,
+    "toxicity_levels": 2,
+    "utility": [
+      [33.75, 11.25],
+      [85.0, 46.25]
+    ],
+    "criteria": {
+      "efficacy_level": 1,
+      "toxicity_level": 1,
+      "min_efficacy": 0.4,
+      "max_toxicity": 0.45,
+      "inefficacy_cutoff": 0.9,
+      "toxicity_cutoff": 0.9
+    },
+    "native_prior_means": [
+      27.7, 34.35, 25.33, -27.02, -25.61,
+      24.05, 35.98, 27.64, -8.862, -7.864,
+      -4.703, -2.382, 0.0
+    ],
+    "native_prior_sd_scalar": 50.0,
+    "native_posterior_mean_params": [
+      48.39, 60.21, 19.88, -42.28, -32.89,
+      55.73, 30.76, 46.32, 6.245, 10.81,
+      4.324, 4.395, 0.3764
+    ],
+    "log_likelihood_at_mean": -78.0641,
+    "log_prior_at_mean": -58.6709,
+    "log_posterior_at_mean": -136.735,
+    "mcmc_samples_kept": 256000,
+    "selected_dose_pair_1based": [2, 2],
+    "highest_utility_dose_pair_1based": [2, 2],
+    "expected_utility_selected": 49.6828,
+    "posterior_mean_utility": [
+      [39.814, 42.363, 38.112],
+      [47.881, 49.683, 44.964],
+      [46.043, 47.844, 43.741]
+    ],
+    "posterior_eff_prob_level1": [
+      [0.2874, 0.3759, 0.3837],
+      [0.4737, 0.5475, 0.5533],
+      [0.4855, 0.5581, 0.5638]
+    ],
+    "posterior_tox_prob_level1": [
+      [0.3104, 0.3618, 0.5218],
+      [0.3255, 0.3754, 0.5333],
+      [0.4033, 0.4486, 0.5865]
+    ],
+    "prob_inefficacious": [
+      [0.7407, 0.5487, 0.5238],
+      [0.2356, 0.0186, 0.0151],
+      [0.2176, 0.0142, 0.0113]
+    ],
+    "prob_toxic": [
+      [0.0566, 0.1391, 0.6539],
+      [0.0712, 0.1766, 0.6958],
+      [0.3168, 0.4411, 0.8123]
+    ],
+    "randomization_probabilities_top3": [
+      [0.0, 0.0, 0.0],
+      [0.32929, 0.34168, 0.0],
+      [0.0, 0.32903, 0.0]
+    ],
+    "treated_counts": [
+      [0, 9, 0],
+      [9, 24, 12],
+      [0, 3, 3]
+    ],
+    "complete_counts_e_t": [
+      [
+        [[0, 0], [0, 0]],
+        [[3, 4], [1, 1]],
+        [[0, 0], [0, 0]]
+      ],
+      [
+        [[4, 1], [3, 1]],
+        [[8, 0], [9, 7]],
+        [[3, 4], [2, 3]]
+      ],
+      [
+        [[0, 0], [0, 0]],
+        [[1, 0], [1, 1]],
+        [[0, 1], [0, 2]]
+      ]
+    ]
+  }
+}

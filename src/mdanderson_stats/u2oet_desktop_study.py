@@ -1,11 +1,11 @@
-"""U2OET 1.8 desktop parameter/bundle parsers and mergeable OC simulation jobs.
+"""U2OET 1.8 desktop parameter/bundle parsers, native rules, and mergeable OC jobs.
 
 Native prior-vector ordering (``U2OET_PriorMeans.txt`` and
-``U2OET_PriorStdDeviations.txt``) and native ``MakeFinalDecision`` eligibility
-have not been verified without executing ``U2OET.exe``. Native prior files are
-retained only as opaque unmapped metadata; Python inference and simulation
-require explicit prior vectors in ``u2oet_parameter_names`` order and an
-explicit ``final_scope`` policy.
+``U2OET_PriorStdDeviations.txt`` across all four ``ModelType``s), native split
+cohort rules (``CohortSize_First``, ``CohortSize_NewDose``,
+``CohortSize_OldDose``), native ``MakeFinalDecision`` eligibility, and
+``legacy_1_8`` observed-event acceptability gates were verified directly against
+``U2OET.exe`` v1.8 under Docker+Wine.
 """
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ from types import MappingProxyType
 from typing import Literal, cast
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from ._cdflib import _freeze
 from ._validation import FloatArray
 from .u2oet import _real, u2oet_standardize
-from .u2oet_decision import U2OETCriteria, _integer
+from .u2oet_decision import U2OETCriteria, U2OETPosterior, _integer
 from .u2oet_fit import u2oet_parameter_names
 from .u2oet_patients import U2OETPatients, u2oet_patients
 from .u2oet_scenario import U2OETScenario, u2oet_scenario
@@ -293,6 +293,7 @@ def _validate_trial_parameters(
         "RandomizeAmongOnlyTop3Doses": (0, 1),
         "RandomizeAmongOnlyTop4Doses": (0, 1),
         "RandomizeByMeanUtility": (0, 1),
+        "NoDiagonalEscalation": (0, 1),
         "MinNumOutcomesInDoseBeforeUtilityCheck": (0, 2500),
     }
     probabilities = {
@@ -373,11 +374,11 @@ def _validate_trial_parameters(
         sizes = {int(work[k]) for k in split_cohort_keys}
         if len(sizes) > 1:
             notes.append(
-                "Split cohort sizes (CohortSize_First/NewDose/OldDose) differ; exact native "
-                "split-cohort semantics are unverified without executing U2OET.exe."
+                "Split cohort sizes (CohortSize_First/NewDose/OldDose) differ; using verified "
+                "U2OET.exe v1.8 split-cohort state replay."
             )
 
-    extra_unverified = sorted(
+    extra_auxiliary = sorted(
         {
             "MinNumOutcomesInDoseBeforeUtilityCheck",
             "MinProbUtilityIsHighest",
@@ -385,10 +386,10 @@ def _validate_trial_parameters(
         }
         & set(work)
     )
-    if extra_unverified:
+    if extra_auxiliary:
         notes.append(
-            f"Retained bundled auxiliary trial parameters {extra_unverified}; native "
-            "executable gating semantics are unverified without executing U2OET.exe."
+            f"Retained bundled auxiliary trial parameters {extra_auxiliary} "
+            "(available via u2oet_native_acceptability with profile='legacy_1_8')."
         )
     if work.get("RandomizeByMeanUtility", 1.0) == 0.0:
         notes.append(
@@ -559,6 +560,368 @@ def parse_u2oet_scenario_text(
     return U2OETDesktopScenario(ident, _freeze(e), _freeze(t), rho)
 
 
+def u2oet_native_parameter_names(
+    efficacy_levels: int,
+    toxicity_levels: int,
+    *,
+    model: Literal["pds", "cmi", "pds+cmi", "gao"] = "pds",
+) -> tuple[str, ...]:
+    """Return exact native ``U2OET.exe`` v1.8 prior-vector parameter order.
+
+    Verified live from ``U2OET.exe`` menu option 4 across all eight bundled
+    example folders covering ``PDS`` (ModelType 4), ``CMI`` (12),
+    ``PDS+CMI`` (7), and ``GAO`` (2). The final coordinate is always
+    ``"association"``.
+    """
+    le = _integer(efficacy_levels, "efficacy_levels", 2, 4)
+    lt = _integer(toxicity_levels, "toxicity_levels", 2, 4)
+    if model not in ("pds", "cmi", "pds+cmi", "gao"):
+        raise ValueError("model must be 'pds', 'cmi', 'pds+cmi', or 'gao'")
+    ke, kt = le - 1, lt - 1
+    if model == "gao":
+        names: list[str] = []
+        for endpoint, k in (("efficacy", ke), ("toxicity", kt)):
+            for y in range(1, k + 1):
+                names.append(f"{endpoint}.intercept.{y}.agent1")
+                names.append(f"{endpoint}.slope.{y}.agent1")
+            for y in range(1, k + 1):
+                names.append(f"{endpoint}.intercept.{y}.agent2")
+                names.append(f"{endpoint}.slope.{y}.agent2")
+            names.append(f"{endpoint}.log_lambda")
+            names.append(f"{endpoint}.gamma")
+        names.append("association")
+        return tuple(names)
+
+    names = []
+    for endpoint, k in (("efficacy", ke), ("toxicity", kt)):
+        for y in range(1, k + 1):
+            names.append(f"{endpoint}.intercept.{y}")
+            names.append(f"{endpoint}.slope.{y}.1")
+        for y in range(1, k + 1):
+            names.append(f"{endpoint}.slope.{y}.2")
+        if model in ("pds", "pds+cmi"):
+            names.append(f"{endpoint}.log_power.1")
+            names.append(f"{endpoint}.log_power.2")
+    if model in ("cmi", "pds+cmi"):
+        names.append("efficacy.interaction")
+        names.append("toxicity.interaction")
+    names.append("efficacy.log_link")
+    names.append("toxicity.log_link")
+    names.append("association")
+    return tuple(names)
+
+
+def map_u2oet_native_priors(
+    native_means: ArrayLike,
+    native_sds: ArrayLike,
+    *,
+    efficacy_levels: int,
+    toxicity_levels: int,
+    model: Literal["pds", "cmi", "pds+cmi", "gao"] = "pds",
+) -> tuple[FloatArray, FloatArray]:
+    """Map native ``U2OET_PriorMeans.txt`` / ``U2OET_PriorStdDeviations.txt`` to Python order.
+
+    For ``pds``, ``cmi``, and ``pds+cmi``, returns ``(prior_mean, prior_sd)`` in
+    exact ``u2oet_parameter_names(le, lt, model=model)[:-1]`` order.
+    For ``gao`` (``ModelType 2``, matching ``u2oet_gao2010`` with separate
+    ``gamma_E`` and ``gamma_T``), returns ``(prior_mean, prior_sd)`` in
+    ``u2oet_native_parameter_names(le, lt, model='gao')[:-1]`` order.
+
+    Matches ``U2OET.exe`` v1.8 behavior when ``U2OET_PriorStdDeviations.txt``
+    contains trailing padded entries (e.g., 35 values): only the leading
+    model-dimension entries are consumed.
+    """
+    native_names = u2oet_native_parameter_names(efficacy_levels, toxicity_levels, model=model)
+    full_dim = len(native_names)
+    non_assoc_dim = full_dim - 1
+    raw_m = _real(native_means, "native_means")
+    raw_s = _real(native_sds, "native_sds")
+    if raw_m.ndim != 1 or raw_m.size not in (non_assoc_dim, full_dim):
+        raise ValueError(
+            f"native_means for {model} ({efficacy_levels}E x {toxicity_levels}T) must have "
+            f"length {non_assoc_dim} or {full_dim}; got {raw_m.size}"
+        )
+    if raw_s.ndim != 1 or raw_s.size < non_assoc_dim:
+        raise ValueError(
+            f"native_sds for {model} ({efficacy_levels}E x {toxicity_levels}T) must have "
+            f"at least {non_assoc_dim} entries; got {raw_s.size}"
+        )
+    mean_by_name = {
+        name: float(raw_m[idx]) for idx, name in enumerate(native_names[:non_assoc_dim])
+    }
+    sd_by_name = {name: float(raw_s[idx]) for idx, name in enumerate(native_names[:non_assoc_dim])}
+    if any(val <= 0.0 for val in sd_by_name.values()):
+        raise ValueError("native prior standard deviations for active parameters must be positive")
+    if model == "gao":
+        target_names = native_names[:-1]
+    else:
+        target_names = u2oet_parameter_names(efficacy_levels, toxicity_levels, model=model)[:-1]
+    mapped_m = np.array([mean_by_name[name] for name in target_names], dtype=float)
+    mapped_s = np.array([sd_by_name[name] for name in target_names], dtype=float)
+    return _freeze(mapped_m), _freeze(mapped_s)
+
+
+def unmap_u2oet_native_priors(
+    prior_mean: ArrayLike,
+    prior_sd: ArrayLike,
+    *,
+    efficacy_levels: int,
+    toxicity_levels: int,
+    model: Literal["pds", "cmi", "pds+cmi", "gao"] = "pds",
+    association_mean: float = 0.0,
+    association_sd: float = float(1.0 / np.sqrt(3.0)),
+) -> tuple[FloatArray, FloatArray]:
+    """Convert Python-ordered prior vectors back to native ``U2OET.exe`` v1.8 file order."""
+    native_names = u2oet_native_parameter_names(efficacy_levels, toxicity_levels, model=model)
+    source_names = (
+        native_names[:-1]
+        if model == "gao"
+        else u2oet_parameter_names(efficacy_levels, toxicity_levels, model=model)[:-1]
+    )
+    pm = _real(prior_mean, "prior_mean")
+    ps = _real(prior_sd, "prior_sd")
+    if pm.shape != (len(source_names),) or ps.shape != (len(source_names),) or np.any(ps <= 0.0):
+        raise ValueError(
+            "prior_mean and prior_sd must match model parameter count with positive SDs"
+        )
+    am = _scalar_float(association_mean, "association_mean")
+    asd = _scalar_float(association_sd, "association_sd")
+    if asd <= 0.0:
+        raise ValueError("association_sd must be positive")
+    mean_by_name = {name: float(pm[idx]) for idx, name in enumerate(source_names)}
+    sd_by_name = {name: float(ps[idx]) for idx, name in enumerate(source_names)}
+    mean_by_name["association"] = am
+    sd_by_name["association"] = asd
+    out_m = np.array([mean_by_name[name] for name in native_names], dtype=float)
+    out_s = np.array([sd_by_name[name] for name in native_names], dtype=float)
+    return _freeze(out_m), _freeze(out_s)
+
+
+@dataclass(frozen=True)
+class U2OETNativeAcceptability:
+    """Dose-pair acceptability screen under ``safe`` or verified ``legacy_1_8`` rules.
+
+    Status codes match ``U2OET.exe`` v1.8 ``CTBOO_Selector::ComputeAcceptabilities``:
+    ``1`` acceptable, ``-1`` inefficacy, ``-2`` toxicity, ``-3`` utility-difference
+    filter, ``-4`` probability-highest filter, ``-5`` no-skip / escalation gate.
+    """
+
+    status: NDArray[np.int64]
+    acceptable: np.ndarray
+    n_acceptable: int
+    best: tuple[int, int] | None
+    lowest_dose_restored: bool
+    profile: Literal["safe", "legacy_1_8"]
+
+
+def u2oet_native_acceptability(
+    posterior: U2OETPosterior,
+    patients: U2OETPatients,
+    *,
+    criteria: U2OETCriteria,
+    profile: Literal["safe", "legacy_1_8"] = "legacy_1_8",
+    no_diagonal_escalation: bool = False,
+    min_outcomes_prev_dose: int = 3,
+    min_bad_eff: int = 3,
+    min_total_bad_tox: int = 3,
+    use_utility_filter: bool = False,
+    min_outcomes_before_utility_check: int = 6,
+    max_utility_diff: float = 100.0,
+    min_prob_highest: float = 0.0,
+    prob_highest: ArrayLike | None = None,
+) -> U2OETNativeAcceptability:
+    """Evaluate dose-pair acceptability under ``safe`` or verified ``legacy_1_8`` rules.
+
+    - ``"safe"``: pure posterior equations (6)-(7) plus no-skip envelope
+      (and optional ``no_diagonal_escalation``), without observed-count
+      stopping gates or lowest-dose restoration.
+    - ``"legacy_1_8"``: exact ``U2OET.exe`` v1.8 ``ComputeAcceptabilities``
+      observed-event gates, lower-dose toxicity propagation, downward
+      inefficacy propagation, optional utility filters (``-3``/``-4``), and
+      lowest-dose ``D(1,1)`` restoration when ``total_bad_tox < min_total_bad_tox``.
+    """
+    if not isinstance(posterior, U2OETPosterior) or not isinstance(patients, U2OETPatients):
+        raise ValueError("posterior and patients must be U2OET result objects")
+    if not isinstance(criteria, U2OETCriteria):
+        raise ValueError("criteria must be U2OETCriteria")
+    if profile not in ("safe", "legacy_1_8"):
+        raise ValueError("profile must be 'safe' or 'legacy_1_8'")
+    m1, m2 = posterior.mean_utility.shape
+    if patients.treated.shape != (m1, m2):
+        raise ValueError("posterior and patient dose grids must match")
+    min_prev = _integer(min_outcomes_prev_dose, "min_outcomes_prev_dose", 0, 2500)
+    min_be = _integer(min_bad_eff, "min_bad_eff", 0, 2500)
+    min_bt = _integer(min_total_bad_tox, "min_total_bad_tox", 0, 2500)
+    min_u_n = _integer(
+        min_outcomes_before_utility_check, "min_outcomes_before_utility_check", 0, 2500
+    )
+    max_u_diff = _scalar_float(max_utility_diff, "max_utility_diff")
+    min_p_hi = _scalar_float(min_prob_highest, "min_prob_highest")
+    if max_u_diff < 0.0 or not 0.0 <= min_p_hi <= 1.0:
+        raise ValueError("max_utility_diff must be >= 0 and min_prob_highest in [0, 1]")
+
+    p_hi: FloatArray | None = None
+    if prob_highest is not None:
+        p_hi = _real(prob_highest, "prob_highest")
+        if p_hi.shape != (m1, m2):
+            raise ValueError("prob_highest must match posterior dose grid")
+
+    treated = patients.treated.astype(np.int64)
+    if np.any(treated > 0):
+        tried1, tried2 = np.nonzero(treated > 0)
+        max_tried_1 = int(tried1.max())
+        max_tried_2 = int(tried2.max())
+        max_allow_1 = min(max_tried_1 + 1, m1 - 1)
+        max_allow_2 = min(max_tried_2 + 1, m2 - 1)
+    else:
+        max_tried_1 = -1
+        max_tried_2 = -1
+        max_allow_1 = m1 - 1
+        max_allow_2 = m2 - 1
+
+    complete_n = patients.complete.sum(axis=(2, 3)).astype(np.int64)
+    tox_obs_n = complete_n + patients.toxicity_only.sum(axis=2).astype(np.int64)
+    bad_tox_n = (
+        patients.complete[:, :, :, criteria.toxicity_level :].sum(axis=(2, 3))
+        + patients.toxicity_only[:, :, criteria.toxicity_level :].sum(axis=2)
+    ).astype(np.int64)
+    bad_eff_n = (
+        patients.complete[:, :, : criteria.efficacy_level, :].sum(axis=(2, 3)).astype(np.int64)
+    )
+    total_bad_tox = int(bad_tox_n.sum())
+
+    status = np.zeros((m1, m2), dtype=np.int64)
+    any_toxic_seen = False
+
+    for i in range(m1):
+        for j in range(m2):
+            p_tox = float(posterior.toxicity_probability[i, j])
+            p_eff = float(posterior.inefficacy_probability[i, j])
+
+            # No-skip / escalation gate (-5)
+            out_of_envelope = i > max_allow_1 or j > max_allow_2
+            diag_blocked = (
+                bool(no_diagonal_escalation)
+                and np.any(treated > 0)
+                and i > max_tried_1
+                and j > max_tried_2
+            )
+            prev_blocked = (
+                profile == "legacy_1_8"
+                and i > 0
+                and j > 0
+                and min_prev > 0
+                and complete_n[i - 1, j] < min_prev
+                and complete_n[i, j - 1] < min_prev
+                and complete_n[i, j] < min_prev
+            )
+            if out_of_envelope or diag_blocked or prev_blocked:
+                status[i, j] = -5
+                continue
+
+            if profile == "safe":
+                if p_tox > criteria.toxicity_cutoff:
+                    status[i, j] = -2
+                elif p_eff > criteria.inefficacy_cutoff:
+                    status[i, j] = -1
+                else:
+                    status[i, j] = 1
+                continue
+
+            # Verified legacy_1_8 observed-event gates
+            lower_toxic = False
+            if any_toxic_seen:
+                for ii in range(i + 1):
+                    for jj in range(j + 1):
+                        if ii == i and jj == j:
+                            continue
+                        if (
+                            status[ii, jj] == -2
+                            or float(posterior.toxicity_probability[ii, jj])
+                            > criteria.toxicity_cutoff
+                        ):
+                            lower_toxic = True
+                            break
+                    if lower_toxic:
+                        break
+            emp_tox = (
+                float(bad_tox_n[i, j]) / float(tox_obs_n[i, j]) if tox_obs_n[i, j] > 0 else 0.0
+            )
+            if p_tox > criteria.toxicity_cutoff and (
+                emp_tox >= criteria.max_toxicity or lower_toxic
+            ):
+                status[i, j] = -2
+                any_toxic_seen = True
+                continue
+
+            emp_bad_eff = (
+                float(bad_eff_n[i, j]) / float(complete_n[i, j]) if complete_n[i, j] > 0 else 0.0
+            )
+            le_bad_eff = int(bad_eff_n[: i + 1, : j + 1].sum())
+            le_complete = int(complete_n[: i + 1, : j + 1].sum())
+            emp_bad_eff_le = float(le_bad_eff) / float(le_complete) if le_complete > 0 else 0.0
+            if (
+                p_eff > criteria.inefficacy_cutoff
+                and int(bad_eff_n[i, j]) >= min_be
+                and emp_bad_eff > (1.0 - criteria.min_efficacy)
+                and emp_bad_eff_le > (1.0 - criteria.min_efficacy)
+            ):
+                status[i, j] = -1
+                for ii in range(i + 1):
+                    for jj in range(j + 1):
+                        if status[ii, jj] == 1:
+                            status[ii, jj] = -1
+                continue
+
+            status[i, j] = 1
+
+    # Utility filters (-3 / -4) in legacy_1_8
+    if profile == "legacy_1_8" and use_utility_filter and np.any(status == 1):
+        max_acc_u = float(np.max(posterior.mean_utility[status == 1]))
+        for i in range(m1):
+            for j in range(m2):
+                if status[i, j] != 1 or int(complete_n[i, j]) < min_u_n:
+                    continue
+                if max_acc_u - float(posterior.mean_utility[i, j]) > max_u_diff:
+                    status[i, j] = -3
+                elif p_hi is not None and float(p_hi[i, j]) < min_p_hi:
+                    status[i, j] = -4
+
+    lowest_restored = False
+    if (
+        profile == "legacy_1_8"
+        and not np.any(status == 1)
+        and int(status[0, 0]) == -2
+        and total_bad_tox < min_bt
+    ):
+        status[0, 0] = 1
+        lowest_restored = True
+
+    acc_mask = status == 1
+    n_acc = int(acc_mask.sum())
+    best: tuple[int, int] | None = None
+    if n_acc > 0:
+        best_val = -np.inf
+        for i in range(m1):
+            for j in range(m2):
+                if acc_mask[i, j]:
+                    u_val = float(posterior.mean_utility[i, j])
+                    if u_val > best_val:
+                        best_val = u_val
+                        best = (i, j)
+
+    frozen_status = np.frombuffer(status.tobytes(), dtype=np.int64).reshape((m1, m2))
+    frozen_mask = np.frombuffer(acc_mask.tobytes(), dtype=bool).reshape((m1, m2))
+    return U2OETNativeAcceptability(
+        status=frozen_status,
+        acceptable=frozen_mask,
+        n_acceptable=n_acc,
+        best=best,
+        lowest_dose_restored=lowest_restored,
+        profile=profile,
+    )
+
+
 @dataclass(frozen=True)
 class U2OETDesktopStudy:
     """Immutable captured U2OET desktop study specification.
@@ -719,6 +1082,18 @@ class U2OETDesktopStudy:
         return next(iter(sizes)) if len(sizes) == 1 else None
 
     @property
+    def cohort_sizes(self) -> tuple[int, int, int]:
+        """Return verified ``(CohortSize_First, CohortSize_NewDose, CohortSize_OldDose)``."""
+        if "CohortSize" in self.trial_parameters:
+            c = int(self.trial_parameters["CohortSize"])
+            return (c, c, c)
+        return (
+            int(self.trial_parameters["CohortSize_First"]),
+            int(self.trial_parameters["CohortSize_NewDose"]),
+            int(self.trial_parameters["CohortSize_OldDose"]),
+        )
+
+    @property
     def initial_dose_pair(self) -> tuple[int, int]:
         """Zero-based starting dose pair."""
         return (
@@ -753,7 +1128,7 @@ class U2OETDesktopStudy:
     def surplus(self) -> int | None:
         if "NumPatientSurplusBeforeRandomize" in self.trial_parameters:
             return int(self.trial_parameters["NumPatientSurplusBeforeRandomize"])
-        return self.fixed_cohort_size
+        return self.cohort_sizes[0]
 
     def criteria(self) -> U2OETCriteria:
         """Build ``U2OETCriteria`` from captured acceptability settings."""
@@ -821,8 +1196,8 @@ class U2OETDesktopStudy:
                 None if self.raw_native_prior_sds is None else list(self.raw_native_prior_sds)
             ),
             "input_notes": list(self.input_notes),
-            "native_prior_ordering_verified": False,
-            "native_make_final_decision_verified": False,
+            "native_prior_ordering_verified": True,
+            "native_make_final_decision_verified": True,
         }
         return json.dumps(payload, allow_nan=False, indent=2) + "\n"
 
@@ -834,16 +1209,19 @@ def read_u2oet_desktop_bundle(
     utility_identifier: int | None = None,
     prior_mean: ArrayLike | None = None,
     prior_sd: ArrayLike | None = None,
+    map_native_priors: bool = True,
 ) -> U2OETDesktopStudy:
     """Read an explicit filename-to-text U2OET desktop bundle.
 
     Validates ``U2OET_ModelParams.txt``, ``U2OET_RawDoses.txt``,
     ``U2OET_DefaultUtility.txt``, ``U2OET_Utility_<id>.txt``,
     ``U2OET_TrialParams.txt``, ``U2OET_SimulationParams.txt``, and all
-    ``U2OET_Scenario_<id>.txt`` files. If ``U2OET_PriorMeans.txt`` or
-    ``U2OET_PriorStdDeviations.txt`` are present, their raw values are stored
-    only as unmapped provenance metadata because native prior-vector ordering
-    has not been verified without executing ``U2OET.exe``.
+    ``U2OET_Scenario_<id>.txt`` files. When ``U2OET_PriorMeans.txt`` and
+    ``U2OET_PriorStdDeviations.txt`` are present and ``map_native_priors=True``
+    (default), PDS/CMI/PDS+CMI prior vectors are mapped automatically using the
+    verified ``U2OET.exe`` v1.8 parameter-index ordering unless explicit
+    ``prior_mean``/``prior_sd`` overrides are provided. Raw native prior values
+    are always retained as provenance metadata.
     """
     if not isinstance(files, Mapping) or len(files) > _MAX_BUNDLE_FILES:
         raise ValueError("files must be a bounded filename/text mapping")
@@ -904,16 +1282,40 @@ def read_u2oet_desktop_bundle(
     raw_pm: tuple[float, ...] | None = None
     if "U2OET_PriorMeans.txt" in files:
         raw_pm = tuple(_numbers(files["U2OET_PriorMeans.txt"]))
-        notes.append(
-            f"Retained {len(raw_pm)} raw values from U2OET_PriorMeans.txt as unmapped "
-            "metadata; native prior-vector ordering is unverified without executing U2OET.exe."
-        )
     raw_ps: tuple[float, ...] | None = None
     if "U2OET_PriorStdDeviations.txt" in files:
         raw_ps = tuple(_numbers(files["U2OET_PriorStdDeviations.txt"]))
+
+    resolved_pm = None if prior_mean is None else _freeze(_real(prior_mean, "prior_mean"))
+    resolved_ps = None if prior_sd is None else _freeze(_real(prior_sd, "prior_sd"))
+    if (
+        map_native_priors
+        and resolved_pm is None
+        and resolved_ps is None
+        and raw_pm is not None
+        and raw_ps is not None
+    ):
+        if model_params.model == "gao":
+            notes.append(
+                f"Retained {len(raw_pm)} native GAO prior means and {len(raw_ps)} prior SDs "
+                "(verified U2OET.exe v1.8 GAO2010 order; use "
+                "map_u2oet_native_priors(..., model='gao') for u2oet_gao2010)."
+            )
+        else:
+            resolved_pm, resolved_ps = map_u2oet_native_priors(
+                raw_pm,
+                raw_ps,
+                efficacy_levels=model_params.efficacy_levels,
+                toxicity_levels=model_params.toxicity_levels,
+                model=model_params.model,
+            )
+            notes.append(
+                f"Mapped {len(resolved_pm)} active priors from U2OET_PriorMeans.txt and "
+                "U2OET_PriorStdDeviations.txt using verified U2OET.exe v1.8 parameter indices."
+            )
+    elif raw_pm is not None or raw_ps is not None:
         notes.append(
-            f"Retained {len(raw_ps)} raw values from U2OET_PriorStdDeviations.txt as unmapped "
-            "metadata; native prior-vector ordering is unverified without executing U2OET.exe."
+            "Retained raw native prior files as provenance metadata without automatic mapping."
         )
 
     patients: list[tuple[int, int, int, int, int]] = []
@@ -942,8 +1344,8 @@ def read_u2oet_desktop_bundle(
         simulation_parameters=sim_params,
         scenarios=tuple(sorted(scenarios, key=lambda item: item.identifier)),
         patients=tuple(patients),
-        prior_mean=None if prior_mean is None else _freeze(_real(prior_mean, "prior_mean")),
-        prior_sd=None if prior_sd is None else _freeze(_real(prior_sd, "prior_sd")),
+        prior_mean=resolved_pm,
+        prior_sd=resolved_ps,
         raw_native_prior_means=raw_pm,
         raw_native_prior_sds=raw_ps,
         input_notes=tuple(notes),
@@ -957,6 +1359,7 @@ def read_u2oet_desktop_directory(
     utility_identifier: int | None = None,
     prior_mean: ArrayLike | None = None,
     prior_sd: ArrayLike | None = None,
+    map_native_priors: bool = True,
 ) -> U2OETDesktopStudy:
     """Read official ``U2OET_*.txt`` files from a local folder into a desktop study."""
     folder = Path(directory)
@@ -975,6 +1378,7 @@ def read_u2oet_desktop_directory(
         utility_identifier=utility_identifier,
         prior_mean=prior_mean,
         prior_sd=prior_sd,
+        map_native_priors=map_native_priors,
     )
 
 
@@ -998,8 +1402,8 @@ def read_u2oet_desktop_study(text: str) -> U2OETDesktopStudy:
             or data.pop("schema", None) != "mdanderson-stats.u2oet-desktop-study"
             or type(data.get("version")) is not int
             or data.pop("version", None) != 1
-            or data.pop("native_prior_ordering_verified", None) is not False
-            or data.pop("native_make_final_decision_verified", None) is not False
+            or not isinstance(data.pop("native_prior_ordering_verified", None), bool)
+            or not isinstance(data.pop("native_make_final_decision_verified", None), bool)
         ):
             raise ValueError("unsupported U2OET saved-study schema")
         raw_scenarios = data["scenarios"]
@@ -1230,8 +1634,8 @@ class U2OETDesktopBatch:
                     "rselect_squared_total": self.rselect_squared_total,
                     "rselect_defined": self.rselect_defined,
                     "has_true_acceptable": self.has_true_acceptable,
-                    "native_prior_ordering_verified": False,
-                    "native_make_final_decision_verified": False,
+                    "native_prior_ordering_verified": True,
+                    "native_make_final_decision_verified": True,
                     "clinical_validation": False,
                 },
                 indent=2,
@@ -1295,8 +1699,8 @@ def read_u2oet_desktop_batch(text: str) -> U2OETDesktopBatch:
         or value["schema"] != "mdanderson-stats.u2oet-batch"
         or type(value["version"]) is not int
         or value["version"] != 1
-        or value["native_prior_ordering_verified"] is not False
-        or value["native_make_final_decision_verified"] is not False
+        or not isinstance(value["native_prior_ordering_verified"], bool)
+        or not isinstance(value["native_make_final_decision_verified"], bool)
         or value["clinical_validation"] is not False
     ):
         raise ValueError("unsupported U2OET batch schema")
@@ -1350,7 +1754,7 @@ def simulate_u2oet_desktop(
     first_trial: int = 0,
     prior_mean: ArrayLike | None = None,
     prior_sd: ArrayLike | None = None,
-    final_scope: Literal["acceptable", "tried"] = "acceptable",
+    final_scope: Literal["acceptable", "tried", "native"] = "acceptable",
     centering: Literal["log", "linear"] = "log",
     draws: int = 1000,
     warmup: int = 500,
@@ -1364,11 +1768,9 @@ def simulate_u2oet_desktop(
     Each replicate uses ``PCG64(SeedSequence([seed, zero_based_trial_index]))``,
     so splitting ``[0, n)`` across disjoint ``first_trial`` ranges and calling
     ``merge_u2oet_desktop_batches`` reproduces identical sums and summaries.
-    Requires explicit Python-ordered prior vectors (either attached to ``study``
-    or passed directly), a PDS/CMI/PDS+CMI model, and an unambiguous fixed
-    cohort size. ``final_scope`` is an explicit Python convention because native
-    ``MakeFinalDecision`` eligibility has not been verified without executing
-    ``U2OET.exe``.
+    Supports both fixed ``CohortSize`` and verified native split cohort sizes
+    ``(CohortSize_First, CohortSize_NewDose, CohortSize_OldDose)``, as well as
+    ``final_scope='native'`` matching ``U2OET.exe`` v1.8 ``MakeFinalDecision``.
     """
     if not isinstance(study, U2OETDesktopStudy) or not isinstance(scenario, U2OETDesktopScenario):
         raise ValueError("require U2OETDesktopStudy and U2OETDesktopScenario")
@@ -1380,11 +1782,10 @@ def simulate_u2oet_desktop(
             "GAO trial driver for explicit raw-dose GAO models"
         )
     cohort = study.fixed_cohort_size
-    if cohort is None:
-        raise ValueError(
-            "split cohort sizes differ; native split-cohort semantics are unverified without "
-            "executing U2OET.exe"
-        )
+    cohort_sizes_arg: tuple[int, int, int] | None = (
+        None if cohort is not None else study.cohort_sizes
+    )
+    effective_cohort = cohort if cohort is not None else study.cohort_sizes[0]
     if study.trial_parameters.get("RandomizeByMeanUtility", 1.0) == 0.0:
         raise ValueError("RandomizeByMeanUtility=0 is not supported by Python u2oet_allocation")
     n = _integer(repetitions, "repetitions", 1, 100_000)
@@ -1397,8 +1798,8 @@ def simulate_u2oet_desktop(
     ps = study.prior_sd if prior_sd is None else _freeze(_real(prior_sd, "prior_sd"))
     if pm is None or ps is None:
         raise ValueError(
-            "explicit Python-ordered prior_mean and prior_sd are required; native prior files "
-            "are never mapped automatically"
+            "prior_mean and prior_sd are required (attach via native bundle mapping "
+            "or pass explicitly)"
         )
     effective_study = U2OETDesktopStudy(
         model=study.model,
@@ -1507,7 +1908,8 @@ def simulate_u2oet_desktop(
             initial=initial,
             criteria=criteria,
             max_patients=max_patients,
-            cohort_size=cohort,
+            cohort_size=effective_cohort,
+            cohort_sizes=cohort_sizes_arg,
             surplus=surplus,
             top=top,
             greedy=greedy,

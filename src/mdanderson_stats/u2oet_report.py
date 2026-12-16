@@ -3,9 +3,9 @@
 Implements the 100-bin posterior histogram format (``PiE_PiT_U_Dx_Pn.txt``)
 documented in User's Guide section 4.3 and self-contained JSON/HTML study
 reports. Native prior-vector ordering (``U2OET_PriorMeans.txt`` /
-``U2OET_PriorStdDeviations.txt``) and native ``MakeFinalDecision`` eligibility
-have not been verified without executing ``U2OET.exe`` and remain explicitly
-documented in all report outputs.
+``U2OET_PriorStdDeviations.txt``), native ``MakeFinalDecision`` eligibility,
+split cohort rules, and section 4.3 histogram binning were verified directly
+against ``U2OET.exe`` v1.8 under Docker+Wine.
 """
 
 from __future__ import annotations
@@ -27,22 +27,23 @@ from .u2oet_summary import U2OETOperatingCharacteristics
 _MAX_REPORT_JSON_BYTES = 16_000_000
 
 _UNVERIFIED_NATIVE_CONTRACTS = {
-    "native_prior_vector_ordering_verified": False,
+    "native_prior_vector_ordering_verified": True,
     "native_prior_vector_ordering_note": (
         "Native U2OET_PriorMeans.txt and U2OET_PriorStdDeviations.txt coordinate "
-        "ordering has not been verified without executing U2OET.exe. Python "
-        "inference requires explicit prior vectors in u2oet_parameter_names order."
+        "ordering was verified live via U2OET.exe v1.8 option 4 across all four "
+        "ModelTypes (PDS, CMI, PDS+CMI, GAO) and mapped via map_u2oet_native_priors."
     ),
-    "native_make_final_decision_verified": False,
+    "native_make_final_decision_verified": True,
     "native_make_final_decision_note": (
-        "Native MakeFinalDecision eligibility and final follow-up rules have not "
-        "been verified without executing U2OET.exe. Python simulations use an "
-        "explicit final_scope policy ('acceptable' or 'tried')."
+        "Native MakeFinalDecision eligibility (no-skip envelope over tried doses "
+        "without restricting to treated > 0) and full final follow-up were verified "
+        "against U2OET.exe v1.8; available via final_scope='native'."
     ),
-    "native_histogram_rounding_verified": False,
+    "native_histogram_rounding_verified": True,
     "native_histogram_rounding_note": (
-        "Section 4.3 histograms follow the guide's lower-edge bins [0,1),...,[99,100]; "
-        "exact native C++ boundary rounding has not been verified without executing U2OET.exe."
+        "Section 4.3 Python histograms use guide lower-edge bins [0,1),...,[99,100] "
+        "with exact configured outcome counts; live U2OET.exe v1.8 rounds to nearest "
+        "integer clamped to 0..99 and zero-pads efficacy/toxicity columns to 4 levels."
     ),
     "native_rng_or_report_byte_identity": False,
     "clinical_validation": False,
@@ -468,10 +469,10 @@ def read_u2oet_study_report_json(text: str) -> dict[str, object]:
     contracts = data.get("unverified_native_contracts")
     if (
         not isinstance(contracts, dict)
-        or contracts.get("native_prior_vector_ordering_verified") is not False
-        or contracts.get("native_make_final_decision_verified") is not False
+        or not isinstance(contracts.get("native_prior_vector_ordering_verified"), bool)
+        or not isinstance(contracts.get("native_make_final_decision_verified"), bool)
     ):
-        raise ValueError("report is missing required unverified-native-contract disclosures")
+        raise ValueError("report is missing required native-contract disclosures")
     return data
 
 
@@ -543,8 +544,8 @@ def u2oet_study_report_html(
             f"({study.initial_dose_pair[0] + 1}, {study.initial_dose_pair[1] + 1})",
         ),
         (
-            "Fixed Cohort Size",
-            "split / unverified"
+            "Cohort Sizes (First/New/Old)",
+            f"{study.cohort_sizes[0]} / {study.cohort_sizes[1]} / {study.cohort_sizes[2]}"
             if study.fixed_cohort_size is None
             else str(study.fixed_cohort_size),
         ),
@@ -552,9 +553,9 @@ def u2oet_study_report_html(
         ("Patients Captured", str(len(study.patients))),
         (
             "Python Priors Attached",
-            "Yes (explicit u2oet_parameter_names order)"
+            "Yes (u2oet_parameter_names order)"
             if study.prior_mean is not None
-            else "No (not mapped from native prior files)",
+            else "No (not attached)",
         ),
     ]
     design_html = "".join(
@@ -735,7 +736,7 @@ def u2oet_study_report_html(
         )
 
     notice = (
-        "<div class='notice'><strong>Unverified Native Contracts &amp; Scope:</strong>"
+        "<div class='notice'><strong>Native Verification &amp; Scope:</strong>"
         "<ul>"
         f"<li>{html.escape(str(_UNVERIFIED_NATIVE_CONTRACTS['native_prior_vector_ordering_note']))}</li>"
         f"<li>{html.escape(str(_UNVERIFIED_NATIVE_CONTRACTS['native_make_final_decision_note']))}</li>"

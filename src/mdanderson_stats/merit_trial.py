@@ -6,6 +6,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import isotonic_regression
 from scipy.special import ndtri
 
 from ._validation import FloatArray, count
@@ -15,6 +16,24 @@ from .merit_interims import MERITInterims
 from .merit_simulation import _correlation, _draw, _rates
 
 StoppedArmPooling = Literal["exclude", "weighted_pava"]
+
+
+def merit_weighted_isotonic_counts(patients: ArrayLike, counts: ArrayLike) -> FloatArray:
+    """Sample-size-weighted PAVA transformed counts for unequal arm sizes.
+
+    Matches the live V1.1.3.0 MERIT ``Trial Conduct`` isotonic transformation:
+    fits increasing PAVA to observed rates ``counts / patients`` weighted by
+    ``patients``, then rescales each arm back by its own enrolled count ``n_j``.
+    """
+    n = count(patients, "patients")
+    y = count(counts, "counts")
+    if n.ndim != 1 or n.shape != y.shape or not 2 <= n.size <= 4:
+        raise ValueError("patients and counts must be matching 1D vectors for 2..4 doses")
+    if np.any(n < 1) or np.any(y > n):
+        raise ValueError("patients must be positive and counts must not exceed patients")
+    rates = y / n
+    pooled_rates = isotonic_regression(rates, weights=n, increasing=True).x
+    return _owned(pooled_rates * n)
 
 
 def _validate_stopped_arm_pooling(policy: object) -> StoppedArmPooling:

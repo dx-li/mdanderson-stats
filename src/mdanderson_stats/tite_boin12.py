@@ -9,6 +9,7 @@ final selection; the Bayesian data-augmentation route remains separate.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -204,6 +205,8 @@ def _posterior_from_endpoints(
     ee: FloatArray,
     qe: FloatArray,
     me: FloatArray,
+    *,
+    pending_imputation: Literal["conditional", "unconditional"] = "conditional",
 ) -> TITEBOIN12Posterior:
     if np.any((nt > 0) & (et <= 0)) or np.any((ne > 0) & (ee <= 0)):
         raise ValueError("a treated endpoint has zero effective sample size")
@@ -219,10 +222,14 @@ def _posterior_from_endpoints(
             dp = d_idx[pending]
             p_i = p[dp]
             q_i = q[dp] / ess_arr[dp]
-            w_i = f[pending] / window
-            denom = q_i + p_i * (1.0 - w_i)
-            cond[pending, j] = p_i * (1.0 - w_i) / denom
-            cond_zero[pending, j] = q_i / denom
+            if pending_imputation == "unconditional":
+                cond[pending, j] = p_i
+                cond_zero[pending, j] = q_i
+            else:
+                w_i = f[pending] / window
+                denom = q_i + p_i * (1.0 - w_i)
+                cond[pending, j] = p_i * (1.0 - w_i) / denom
+                cond_zero[pending, j] = q_i / denom
         not_pending = ~pending
         if np.any(not_pending):
             yv = y[not_pending]
@@ -290,9 +297,12 @@ def tite_boin12_posterior(
     toxicity_window: float,
     efficacy_window: float,
     n_doses: int,
+    pending_imputation: Literal["conditional", "unconditional"] = "conditional",
 ) -> TITEBOIN12Posterior:
     if not isinstance(design, BOIN12Design):
         raise ValueError("design must be a BOIN12Design")
+    if pending_imputation not in ("conditional", "unconditional"):
+        raise ValueError("pending_imputation must be 'conditional' or 'unconditional'")
     ct = scalar(design.toxicity_cutoff, "toxicity_cutoff")
     ce = scalar(design.efficacy_cutoff, "efficacy_cutoff")
     if not 0 < ct < 1 or not 0 < ce < 1:
@@ -310,7 +320,30 @@ def tite_boin12_posterior(
     nt, _, yt, pt, et, qt, mt = _endpoint(t, tf, d, tw, k)
     ne, _, ye, pe, ee, qe, me = _endpoint(e, ef, d, ew, k)
     return _posterior_from_endpoints(
-        design, d, t, e, tf, ef, tw, ew, k, ct, ce, nt, yt, pt, et, qt, mt, ne, ye, pe, ee, qe, me
+        design,
+        d,
+        t,
+        e,
+        tf,
+        ef,
+        tw,
+        ew,
+        k,
+        ct,
+        ce,
+        nt,
+        yt,
+        pt,
+        et,
+        qt,
+        mt,
+        ne,
+        ye,
+        pe,
+        ee,
+        qe,
+        me,
+        pending_imputation=pending_imputation,
     )
 
 
@@ -333,6 +366,7 @@ def _tite_boin12_decision_core(
     run_in_3plus3: bool,
     *,
     need_result: bool = True,
+    pending_imputation: Literal["conditional", "unconditional"] = "conditional",
 ) -> tuple[str, int | None, NDArray[np.bool_], IntArray | None, TITEBOIN12Posterior | None]:
     nt, _, yt, pt, et, qt, mt = _endpoint(t, tf, d, tw, k)
     ne, _, ye, pe, ee, qe, me = _endpoint(e, ef, d, ew, k)
@@ -373,6 +407,7 @@ def _tite_boin12_decision_core(
             ee,
             qe,
             me,
+            pending_imputation=pending_imputation,
         )
         allowed = result.admissible & ~prior
         if not np.any(allowed):
@@ -397,10 +432,14 @@ def _tite_boin12_decision_core(
         dp = d_idx[pending_t]
         p_i = mt[dp]
         q_i = qt[dp] / et[dp]
-        w_i = tf[pending_t] / tw
-        denom = q_i + p_i * (1.0 - w_i)
-        pt_i[pending_t] = p_i * (1.0 - w_i) / denom
-        pt_zero[pending_t] = q_i / denom
+        if pending_imputation == "unconditional":
+            pt_i[pending_t] = p_i
+            pt_zero[pending_t] = q_i
+        else:
+            w_i = tf[pending_t] / tw
+            denom = q_i + p_i * (1.0 - w_i)
+            pt_i[pending_t] = p_i * (1.0 - w_i) / denom
+            pt_zero[pending_t] = q_i / denom
     not_pt = ~pending_t
     if np.any(not_pt):
         yv = t[not_pt]
@@ -413,10 +452,14 @@ def _tite_boin12_decision_core(
         dp = d_idx[pending_e]
         p_i = me[dp]
         q_i = qe[dp] / ee[dp]
-        w_i = ef[pending_e] / ew
-        denom = q_i + p_i * (1.0 - w_i)
-        pe_i[pending_e] = p_i * (1.0 - w_i) / denom
-        pe_zero[pending_e] = q_i / denom
+        if pending_imputation == "unconditional":
+            pe_i[pending_e] = p_i
+            pe_zero[pending_e] = q_i
+        else:
+            w_i = ef[pending_e] / ew
+            denom = q_i + p_i * (1.0 - w_i)
+            pe_i[pending_e] = p_i * (1.0 - w_i) / denom
+            pe_zero[pending_e] = q_i / denom
     not_pe = ~pending_e
     if np.any(not_pe):
         yv = e[not_pe]
@@ -478,9 +521,12 @@ def tite_boin12_decision(
     max_pending_toxicity: float = 0.5,
     max_pending_efficacy: float = 0.5,
     run_in_3plus3: bool = False,
+    pending_imputation: Literal["conditional", "unconditional"] = "conditional",
 ) -> TITEBOIN12Decision:
     if not isinstance(design, BOIN12Design):
         raise ValueError("design must be a BOIN12Design")
+    if pending_imputation not in ("conditional", "unconditional"):
+        raise ValueError("pending_imputation must be 'conditional' or 'unconditional'")
     ct = scalar(design.toxicity_cutoff, "toxicity_cutoff")
     ce = scalar(design.efficacy_cutoff, "efficacy_cutoff")
     if not 0 < ct < 1 or not 0 < ce < 1:
@@ -542,6 +588,7 @@ def tite_boin12_decision(
         max_pending_efficacy,
         bool(run_in_3plus3),
         need_result=True,
+        pending_imputation=pending_imputation,
     )
     assert pending_out is not None
     return TITEBOIN12Decision(action, next_dose, _readonly(elim_out, np.bool_), pending_out, result)

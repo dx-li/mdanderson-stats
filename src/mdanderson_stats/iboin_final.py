@@ -6,8 +6,9 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import isotonic_regression
+from scipy.special import betaincinv
 
-from ._validation import FloatArray, finite
+from ._validation import FloatArray, finite, scalar
 from .iboin import IBOINDesign
 from .iboin_trial import IBOINTrialReplay
 
@@ -30,6 +31,7 @@ class IBOINSelection:
     reason: str
     prior_mode: str
     weight_mode: str
+    isotonic_interval: FloatArray
 
 
 def _readonly(value: np.ndarray) -> np.ndarray:
@@ -42,19 +44,19 @@ def _validate_selection_options(
     design: IBOINDesign,
     *,
     prior_mode: Literal["none", "original", "effective"],
-    isotonic_weights: Literal["patients", "effective", "equal"] | ArrayLike,
+    isotonic_weights: Literal["patients", "effective", "equal", "inverse_variance"] | ArrayLike,
     eligible_doses: ArrayLike | None,
-    tie_policy: Literal["lowest", "highest"],
+    tie_policy: Literal["lowest", "highest", "boin"] | None,
     enforce_deescalation_boundary: bool,
+    beta_prior: float | None = None,
+    boundary_mode: Literal["dose_specific", "boin"] | None = None,
     require_all_custom_weights: bool = False,
-) -> tuple[str, FloatArray | None, NDArray[np.bool_]]:
+) -> tuple[str, FloatArray | None, NDArray[np.bool_], str, float, str]:
     """Validate reusable selector policy before data generation or fitting."""
     if not isinstance(design, IBOINDesign):
         raise TypeError("design must be an IBOINDesign")
     if prior_mode not in ("none", "original", "effective"):
         raise ValueError("prior_mode must be none, original, or effective")
-    if tie_policy not in ("lowest", "highest"):
-        raise ValueError("tie_policy must be lowest or highest")
     if not isinstance(enforce_deescalation_boundary, (bool, np.bool_)):
         raise ValueError("enforce_deescalation_boundary must be boolean")
     n_doses = np.asarray(design.skeleton).size
@@ -66,8 +68,10 @@ def _validate_selection_options(
             raise ValueError("eligible_doses must be a matching boolean vector")
         requested = np.array(requested, copy=True)
     if isinstance(isotonic_weights, str):
-        if isotonic_weights not in ("patients", "effective", "equal"):
-            raise ValueError("isotonic_weights must be patients, effective, equal, or a vector")
+        if isotonic_weights not in ("patients", "effective", "equal", "inverse_variance"):
+            raise ValueError(
+                "isotonic_weights must be patients, effective, equal, inverse_variance, or a vector"
+            )
         weight_mode = isotonic_weights
         caller_weights = None
     else:
@@ -79,7 +83,34 @@ def _validate_selection_options(
             raise ValueError("custom isotonic_weights must be a nonnegative vector matching doses")
         if require_all_custom_weights and np.any(caller_weights <= 0):
             raise ValueError("simulation custom isotonic_weights must be positive at every dose")
-    return weight_mode, caller_weights, requested
+    resolved_tie = (
+        ("boin" if weight_mode == "inverse_variance" else "lowest")
+        if tie_policy is None
+        else tie_policy
+    )
+    if resolved_tie not in ("lowest", "highest", "boin"):
+        raise ValueError("tie_policy must be lowest, highest, or boin")
+    if beta_prior is None:
+        resolved_beta_prior = 0.05 if weight_mode == "inverse_variance" else 0.0
+    else:
+        resolved_beta_prior = scalar(beta_prior, "beta_prior")
+        if resolved_beta_prior < 0:
+            raise ValueError("beta_prior must be nonnegative")
+    resolved_boundary = (
+        ("boin" if weight_mode == "inverse_variance" else "dose_specific")
+        if boundary_mode is None
+        else boundary_mode
+    )
+    if resolved_boundary not in ("dose_specific", "boin"):
+        raise ValueError("boundary_mode must be dose_specific or boin")
+    return (
+        weight_mode,
+        caller_weights,
+        requested,
+        resolved_tie,
+        resolved_beta_prior,
+        resolved_boundary,
+    )
 
 
 def _select(
@@ -88,20 +119,31 @@ def _select(
     toxicities: ArrayLike,
     *,
     prior_mode: Literal["none", "original", "effective"],
-    isotonic_weights: Literal["patients", "effective", "equal"] | ArrayLike,
+    isotonic_weights: Literal["patients", "effective", "equal", "inverse_variance"] | ArrayLike,
     eliminated: ArrayLike | None,
     eligible_doses: ArrayLike | None,
-    tie_policy: Literal["lowest", "highest"],
+    tie_policy: Literal["lowest", "highest", "boin"] | None,
     enforce_deescalation_boundary: bool,
     terminal_safety_stop: bool,
+    beta_prior: float | None = None,
+    boundary_mode: Literal["dose_specific", "boin"] | None = None,
 ) -> IBOINSelection:
-    weight_mode, caller_weights, requested = _validate_selection_options(
+    (
+        weight_mode,
+        caller_weights,
+        requested,
+        resolved_tie,
+        resolved_beta_prior,
+        resolved_boundary,
+    ) = _validate_selection_options(
         design,
         prior_mode=prior_mode,
         isotonic_weights=isotonic_weights,
         eligible_doses=eligible_doses,
         tie_policy=tie_policy,
         enforce_deescalation_boundary=enforce_deescalation_boundary,
+        beta_prior=beta_prior,
+        boundary_mode=boundary_mode,
     )
     if np.iscomplexobj(patients) or np.iscomplexobj(toxicities):
         raise ValueError("patient and toxicity counts must be real")
@@ -126,10 +168,11 @@ def _select(
     else:
         used_ess = np.asarray(design.effective_prior_ess, dtype=np.int64)
     fit_mask = n > 0
+    skeleton = np.asarray(design.skeleton, dtype=np.float64)
+    alpha = y.astype(np.float64) + used_ess * skeleton + resolved_beta_prior
+    beta = (n - y).astype(np.float64) + used_ess * (1.0 - skeleton) + resolved_beta_prior
     raw_rate = np.full(n_doses, np.nan)
-    raw_rate[fit_mask] = (
-        y[fit_mask] + used_ess[fit_mask] * np.asarray(design.skeleton)[fit_mask]
-    ) / (n[fit_mask] + used_ess[fit_mask])
+    raw_rate[fit_mask] = alpha[fit_mask] / (alpha[fit_mask] + beta[fit_mask])
 
     if caller_weights is not None:
         weights = caller_weights
@@ -139,12 +182,24 @@ def _select(
         weights = np.ones(n_doses)
     elif weight_mode == "patients":
         weights = n.astype(np.float64)
-    else:
+    elif weight_mode == "effective":
         weights = n.astype(np.float64) + used_ess
-    if np.any(weights[fit_mask] <= 0) or not np.all(np.isfinite(weights)):
+    else:
+        weights = np.full(n_doses, np.nan)
+        if np.any(fit_mask):
+            a_fit = alpha[fit_mask]
+            b_fit = beta[fit_mask]
+            if np.any((a_fit <= 0) | (b_fit <= 0)):
+                raise ValueError(
+                    "inverse_variance weights require positive Beta posterior parameters"
+                )
+            total = a_fit + b_fit
+            weights[fit_mask] = (total**2 * (total + 1.0)) / (a_fit * b_fit)
+    if np.any(weights[fit_mask] <= 0) or not np.all(np.isfinite(weights[fit_mask])):
         raise ValueError("all treated-dose isotonic weights must be finite and positive")
 
     fitted = np.full(n_doses, np.nan)
+    interval = np.full((n_doses, 2), np.nan)
     if np.any(fit_mask):
         fit_weights = weights[fit_mask] / np.max(weights[fit_mask])
         if np.any(fit_weights <= 0):
@@ -152,6 +207,12 @@ def _select(
         fitted[fit_mask] = isotonic_regression(
             raw_rate[fit_mask], weights=fit_weights, increasing=True
         ).x
+        if np.all((alpha[fit_mask] > 0) & (beta[fit_mask] > 0)):
+            for side, probability in enumerate((0.025, 0.975)):
+                quantiles = betaincinv(alpha[fit_mask], beta[fit_mask], probability)
+                interval[fit_mask, side] = isotonic_regression(
+                    quantiles, weights=fit_weights, increasing=True
+                ).x
 
     current_safety = (n >= 3) & (posterior > design.elimination_probability)
     excluded = np.maximum.accumulate(inherited | current_safety)
@@ -165,9 +226,12 @@ def _select(
     eligible = candidates.copy()
     boundary = np.full(n_doses, np.nan)
     if enforce_deescalation_boundary:
-        for dose_index in np.flatnonzero(fit_mask):
-            table = design.boundaries([int(n[dose_index])])
-            boundary[dose_index] = table.deescalation[dose_index, 0]
+        if resolved_boundary == "boin":
+            boundary[fit_mask] = design._boin.deescalation_boundary
+        else:
+            for dose_index in np.flatnonzero(fit_mask):
+                table = design.boundaries([int(n[dose_index])])
+                boundary[dose_index] = table.deescalation[dose_index, 0]
         eligible &= fitted <= boundary
 
     chosen: int | None = None
@@ -182,7 +246,13 @@ def _select(
         index = np.flatnonzero(eligible)
         distance = np.abs(fitted[index] - design.target)
         tied = index[np.isclose(distance, distance.min(), rtol=0, atol=1e-14)]
-        chosen = int(tied[0] if tie_policy == "lowest" else tied[-1]) + 1
+        if resolved_tie == "boin":
+            below = tied[fitted[tied] < design.target]
+            chosen = int(below[-1] if below.size else tied[0]) + 1
+        elif resolved_tie == "lowest":
+            chosen = int(tied[0]) + 1
+        else:
+            chosen = int(tied[-1]) + 1
         reason = "selected"
     return IBOINSelection(
         chosen,
@@ -199,6 +269,7 @@ def _select(
         reason,
         prior_mode,
         weight_mode,
+        _readonly(interval),
     )
 
 
@@ -207,27 +278,30 @@ def select_iboin_mtd(
     patients: ArrayLike,
     toxicities: ArrayLike,
     *,
-    prior_mode: Literal["none", "original", "effective"],
-    isotonic_weights: Literal["patients", "effective", "equal"] | ArrayLike,
+    prior_mode: Literal["none", "original", "effective"] = "original",
+    isotonic_weights: Literal["patients", "effective", "equal", "inverse_variance"]
+    | ArrayLike = "inverse_variance",
     eliminated: ArrayLike | None = None,
     eligible_doses: ArrayLike | None = None,
-    tie_policy: Literal["lowest", "highest"] = "lowest",
+    tie_policy: Literal["lowest", "highest", "boin"] | None = None,
     enforce_deescalation_boundary: bool = False,
+    beta_prior: float | None = None,
+    boundary_mode: Literal["dose_specific", "boin"] | None = None,
 ) -> IBOINSelection:
     """Fit final toxicity rates and select the treated dose closest to target.
 
-    ``prior_mode`` chooses raw rates ``y/n``, original-ESS borrowed rates, or
-    robust-effective-ESS borrowed rates. ``isotonic_weights`` is required:
-    choose patient counts, n plus the ESS used by ``prior_mode``, equal weights,
-    or a custom positive weight vector. The fit includes all treated doses,
-    including excluded doses; eligibility is applied only after fitting. Only
-    treated, noneliminated doses can be candidates. These unresolved native
-    weighting/tie/scope choices are explicit Python behavior. Distances within
-    1e-14 are treated as tied.
+    Defaults match the live V1.6.3.0 iBOIN ``Select MTD`` tab: posterior
+    ``Beta(p0_j * n0_j + 0.05 + y_j, (1 - p0_j) * n0_j + 0.05 + n_j - y_j)``
+    using original ``prior_ess`` (invariant to ``robust_prior``), inverse
+    posterior-variance PAVA weights, BOIN tie-breaking (highest tied dose when
+    below target, lowest tied dose when at/above target, safer lower dose on
+    symmetric ties), and BOIN de-escalation boundary filtering when
+    ``enforce_deescalation_boundary=True``.
 
-    The optional final upper bound uses each dose's de-escalation boundary at
-    that dose's final patient count. If no candidate passes, the result has no
-    selected dose; it never silently falls back to an unconstrained selection.
+    Explicit legacy policies (``isotonic_weights`` in ``"patients"``,
+    ``"effective"``, ``"equal"``, or a custom vector) default to
+    ``beta_prior=0.0``, ``tie_policy="lowest"``, and dose-specific boundary
+    lookup, preserving backwards compatibility.
     """
     return _select(
         design,
@@ -240,6 +314,44 @@ def select_iboin_mtd(
         tie_policy=tie_policy,
         enforce_deescalation_boundary=enforce_deescalation_boundary,
         terminal_safety_stop=False,
+        beta_prior=beta_prior,
+        boundary_mode=boundary_mode,
+    )
+
+
+def select_iboin_mtd_native(
+    design: IBOINDesign,
+    patients: ArrayLike,
+    toxicities: ArrayLike,
+    *,
+    incorporate_prior: bool = True,
+    eliminated: ArrayLike | None = None,
+    eligible_doses: ArrayLike | None = None,
+    bound_mtd: bool = False,
+) -> IBOINSelection:
+    """Native-verified iBOIN V1.6.3.0 ``Select MTD`` preset.
+
+    Uses ``Beta(p0_j * n0_j + 0.05 + y_j, (1 - p0_j) * n0_j + 0.05 + n_j - y_j)``
+    when ``incorporate_prior=True`` (ignoring ``design.robust_prior``) or
+    ``Beta(0.05 + y_j, 0.05 + n_j - y_j)`` when ``incorporate_prior=False``,
+    inverse posterior-variance PAVA weights, BOIN tie-breaking, and optional
+    ``bound_mtd`` filtering against ``design._boin.deescalation_boundary``.
+    """
+    if not isinstance(incorporate_prior, (bool, np.bool_)):
+        raise ValueError("incorporate_prior must be boolean")
+    return _select(
+        design,
+        patients,
+        toxicities,
+        prior_mode="original" if incorporate_prior else "none",
+        isotonic_weights="inverse_variance",
+        eliminated=eliminated,
+        eligible_doses=eligible_doses,
+        tie_policy="boin",
+        enforce_deescalation_boundary=bound_mtd,
+        terminal_safety_stop=False,
+        beta_prior=0.05,
+        boundary_mode="boin",
     )
 
 
@@ -247,11 +359,14 @@ def select_iboin_trial_mtd(
     design: IBOINDesign,
     trial: IBOINTrialReplay,
     *,
-    prior_mode: Literal["none", "original", "effective"],
-    isotonic_weights: Literal["patients", "effective", "equal"] | ArrayLike,
+    prior_mode: Literal["none", "original", "effective"] = "original",
+    isotonic_weights: Literal["patients", "effective", "equal", "inverse_variance"]
+    | ArrayLike = "inverse_variance",
     eligible_doses: ArrayLike | None = None,
-    tie_policy: Literal["lowest", "highest"] = "lowest",
+    tie_policy: Literal["lowest", "highest", "boin"] | None = None,
     enforce_deescalation_boundary: bool = False,
+    beta_prior: float | None = None,
+    boundary_mode: Literal["dose_specific", "boin"] | None = None,
 ) -> IBOINSelection:
     """Apply final selection to a terminal patient-level iBOIN replay."""
     if not isinstance(trial, IBOINTrialReplay):
@@ -269,4 +384,6 @@ def select_iboin_trial_mtd(
         tie_policy=tie_policy,
         enforce_deescalation_boundary=enforce_deescalation_boundary,
         terminal_safety_stop=trial.stop_reason == "stop_safety",
+        beta_prior=beta_prior,
+        boundary_mode=boundary_mode,
     )

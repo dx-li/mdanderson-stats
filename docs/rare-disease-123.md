@@ -11,11 +11,26 @@ records these artifacts. Original documents and application files are not redist
 
 ## Inputs and verified scope
 
-Supply an explicit `efficacy_prior=(a,b)` for independent beta-binomial efficacy
-updating. **The public protocol does not state this prior.** Beta(1,1) reproduces
-all 69 cells of the captured default tables for 1, 3 and 6 patients, but this does
-not identify the native prior for every setting. Requiring the prior makes this
-uncertainty visible instead of supplying an undocumented default.
+Direct non-default probing of the live MD Anderson 1+2+3 app (V1.1.0.0,
+PID 1188, verified December 16, 2026) uniquely confirmed:
+
+- **Native efficacy prior**: `Beta(1, 1)` (uniquely separated from alternatives
+  across four non-default `(phi_E, c_E)` admissibility cutoff probes:
+  `(0.4, 0.8)` -> `n=3..6` mins `[1, 1, 1, 2]`, `(0.3, 0.9)` -> `[0, 0, 0, 1]`,
+  `(0.6, 0.9)` -> `n=3` min `1`, `(0.8, 0.8)` -> `n=3` min `3`).
+- **Minimum admissibility patient count**: `n = 3` across all generalized
+  `1+a+b` cohort schedules (`n = 1, 2` are never checked for futility or
+  toxicity elimination even at `phi_E = 0.8, c_E = 0.8`).
+- **Native parameter ranges**: `efficacy_cutoff` (`c_E`) in `[0.7, 0.99]`,
+  `escalation_cutoff` (`c_es`) strictly greater than `1 - c_E`, and zero
+  within-cohort staggering.
+
+Use `RareDisease123Design.native(...)` for these verified V1.1.0.0 defaults
+(`efficacy_prior=(1.0, 1.0)`, `admissibility_min_patients=3`, and
+`c_E in [0.7, 0.99]` validation). Direct `RareDisease123Design(efficacy_prior=...)`
+remains available for explicit custom priors and custom `admissibility_min_patients`
+cutoffs. `design.efficacy_admissibility_min_responses(sample_sizes)` reports the
+exact minimum response count required for admissibility at each sample size.
 
 Defaults otherwise follow the live app: toxicity target .28, minimum efficacy .6,
 efficacy admissibility cutoff .90, and escalation cutoff .50. The efficacy help
@@ -128,35 +143,27 @@ small-trial paths, cover deterministic endpoint extremes, and verify perfectly
 correlated binary outcomes. Seed reproducibility is for this implementation;
 matching the native application's random-number sequence is not claimed.
 
-## Generalized 1+a+b cohorts
+## Generalized 1+a+b cohorts and protocol reports
 
-The dose-input help also defines three cohorts of sizes `1`, `a`, and `b`,
-with a maximum of `1+a+b` patients per dose. The captured app offers
-`a` from 1 to 3 and `b` from 1 to 5. Set `second_cohort_size` and
-`third_cohort_size` on the same design object; decisions and simulation
-both use its cumulative counts and per-dose maximum.
-
-The saved generalized help does not specify when admissibility exclusions
-begin. Nondefault cohort sizes therefore require an explicit
-`admissibility_min_patients`. This is the minimum enrolled count at a dose
-for applying toxicity and efficacy exclusions, evaluated at completed-cohort
-looks. Its allowed range is 1 through `1+a+b`. Below that count, a dose
-remains provisionally admissible unless already eliminated; the ordinary
-toxicity-rate and efficacy-probability movement rules still apply.
-
-For standard 1+2+3, an omitted threshold resolves to three, preserving the
-existing protocol. No native generalized threshold is inferred. The following
-example explicitly chooses four, meaning exclusions start after the second
-cohort of a 1+3+5 design:
+The dose-input help defines three cohorts of sizes `1`, `a`, and `b`,
+with a maximum of `1+a+b` patients per dose (`a` in 1..3, `b` in 1..5). Live
+V1.1.0.0 probing verified that generalized `1+a+b` schedules (`1+1+1`, `1+2+2`,
+`1+3+2`, etc.) all enforce admissibility starting at `n = 3` (never checking
+`n = 1` or `n = 2`) with zero within-cohort staggering. Use
+`RareDisease123Design.native(second_cohort_size=a, third_cohort_size=b, ...)`
+for the verified native convention, or pass an explicit
+`admissibility_min_patients` to `RareDisease123Design(...)` to explore custom
+thresholds:
 
 ```python
-generalized = RareDisease123Design(
-    efficacy_prior=(1, 1),
+from mdanderson_stats import RareDisease123Design, simulate_rare_disease_123
+
+generalized = RareDisease123Design.native(
     second_cohort_size=3,
     third_cohort_size=5,
-    admissibility_min_patients=4,
 )
 assert generalized.cumulative_cohort_sizes == (0, 1, 4, 9)
+assert generalized.admissibility_min_patients == 3
 step = generalized.next_dose([1, 0], [0, 0], [1, 0], current_dose=1)
 assert step.cohort_size == 3
 
@@ -172,14 +179,10 @@ assert (result.patients[:, 0] == 9).all()
 assert (result.responses == result.patients).all()
 ```
 
-These examples illustrate the API, not a calibrated clinical protocol.
-The generalized implementation preserves adjacent-dose exploration and
-selection when the next assigned dose is full. Default 1+2+3 numerical
-references remain applicable to the unchanged default settings; they do not
-establish native parity for every generalized configuration. The
-[generalization audit](../research/rare-disease-123-generalization-audit.md)
-separates recovered cohort definitions from explicit Python policy.
-
-**Catalog status is partial.** Within-cohort staggering, native generalized
-admissibility settings, generated reports and native prior/source audit remain
-pending. This is not a claim of complete app parity.
+Captured-input protocol and scenario reports are available in
+`mdanderson_stats.rare_disease_123_report` (`RareDisease123ReportScenario`,
+`rare_disease_123_report`, `load_rare_disease_123_report`), exporting
+versioned replayable JSON and escaped self-contained HTML containing design
+parameters, BOIN boundaries, efficacy admissibility cutoffs, and scenario
+operating characteristics. Exact native RNG sequence and Word/PDF template
+formatting are outside Python scope.

@@ -1,0 +1,798 @@
+{
+  "source": "Native BCSTTE.exe v1.0 (2006-08-15, SHA-256 of installer fe11b7f0d1247ffa...) executed under Wine (linux/amd64)",
+  "rychlik_exact_checks": [
+    {
+      "label": "tiny4_r99_df1",
+      "numreps": 99,
+      "df": 1,
+      "quantile_95": 4.0,
+      "native_p_bound": 0.750754
+    },
+    {
+      "label": "tiny4_r100_df1",
+      "numreps": 100,
+      "df": 1,
+      "quantile_95": 4.0,
+      "native_p_bound": 0.758338
+    },
+    {
+      "label": "tiny4_r101_df1",
+      "numreps": 101,
+      "df": 1,
+      "quantile_95": 4.0,
+      "native_p_bound": 0.765921
+    },
+    {
+      "label": "sample2_weibull_df4",
+      "numreps": 1000,
+      "df": 4,
+      "quantile_95": 9.75,
+      "native_p_bound": 0.879533
+    },
+    {
+      "label": "sample2_invgamma_df4",
+      "numreps": 1000,
+      "df": 4,
+      "quantile_95": 37.5833,
+      "native_p_bound": 2.6779e-06
+    },
+    {
+      "label": "sample2_loglogistic_df4",
+      "numreps": 1000,
+      "df": 4,
+      "quantile_95": 13.0833,
+      "native_p_bound": 0.213249
+    },
+    {
+      "label": "sample2_lognormal_df4",
+      "numreps": 1000,
+      "df": 4,
+      "quantile_95": 12.3333,
+      "native_p_bound": 0.294848
+    }
+  ],
+  "synthetic_cases": [
+    {
+      "name": "tiny4_complete",
+      "times": [
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ],
+      "event": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "bins": 2,
+      "numreps": 101,
+      "native_results": {
+        "Weibull": {
+          "mean_x2": 0.475248,
+          "used_fallback": false,
+          "var_x2": 0.731881,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 14.7638,
+          "dic": 13.9421,
+          "dic_effective_params": 0.970053,
+          "mle_parameters": [
+            2.4532,
+            2.8287
+          ]
+        },
+        "LogNormal": {
+          "mean_x2": 0.574257,
+          "used_fallback": false,
+          "var_x2": 0.246931,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 15.2584,
+          "dic": 14.1907,
+          "dic_effective_params": 0.822904,
+          "mle_parameters": [
+            0.794513,
+            0.520626
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 0.574257,
+          "used_fallback": false,
+          "var_x2": 0.726931,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 16.2555,
+          "dic": 13.8783,
+          "dic_effective_params": 0.930939,
+          "mle_parameters": [
+            2.1676,
+            2.68643,
+            2.12815e-07
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 0.613861,
+          "used_fallback": false,
+          "var_x2": 0.839406,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.765921,
+          "bic": 15.5886,
+          "dic": 14.7709,
+          "dic_effective_params": 0.968742,
+          "mle_parameters": [
+            3.19492,
+            -2.67693
+          ]
+        },
+        "InverseGamma": {
+          "mean_x2": 0.712871,
+          "used_fallback": false,
+          "var_x2": 1.16673,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.765921,
+          "bic": 15.6353,
+          "dic": 14.6101,
+          "dic_effective_params": 0.846237,
+          "mle_parameters": [
+            3.67481,
+            7.05563
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 0.990099,
+          "used_fallback": false,
+          "var_x2": 1.4499,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.765921,
+          "bic": 14.9895,
+          "dic": 13.7128,
+          "dic_effective_params": 0.71391,
+          "mle_parameters": [
+            4.26543,
+            0.586108
+          ]
+        },
+        "Exponential": {
+          "mean_x2": 1.05941,
+          "used_fallback": false,
+          "var_x2": 1.85644,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.765921,
+          "bic": 16.7166,
+          "dic": 16.1929,
+          "dic_effective_params": 0.412933,
+          "mle_parameters": [
+            2.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "tiny4_cens1",
+      "times": [
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ],
+      "event": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "bins": 2,
+      "numreps": 100,
+      "native_results": {
+        "LogNormal": {
+          "mean_x2": 0.452,
+          "used_fallback": false,
+          "var_x2": 0.601997,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 14.3712,
+          "dic": 13.2475,
+          "dic_effective_params": 0.790914,
+          "mle_parameters": [
+            0.905665,
+            0.63755
+          ]
+        },
+        "Weibull": {
+          "mean_x2": 0.4745,
+          "used_fallback": false,
+          "var_x2": 0.837769,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 14.2615,
+          "dic": 13.3998,
+          "dic_effective_params": 0.940623,
+          "mle_parameters": [
+            2.09394,
+            3.16438
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 0.4925,
+          "used_fallback": false,
+          "var_x2": 0.904396,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.900995,
+          "bic": 15.6478,
+          "dic": 13.2554,
+          "dic_effective_params": 0.871175,
+          "mle_parameters": [
+            2.09389,
+            3.16439,
+            1.94598e-08
+          ]
+        },
+        "InverseGamma": {
+          "mean_x2": 0.619,
+          "used_fallback": false,
+          "var_x2": 1.02235,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.900995,
+          "bic": 14.4784,
+          "dic": 13.3721,
+          "dic_effective_params": 0.800472,
+          "mle_parameters": [
+            2.35811,
+            4.82343
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 0.674,
+          "used_fallback": false,
+          "var_x2": 1.24034,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.900995,
+          "bic": 14.6436,
+          "dic": 13.8161,
+          "dic_effective_params": 0.965199,
+          "mle_parameters": [
+            2.54192,
+            -2.37042
+          ]
+        },
+        "Exponential": {
+          "mean_x2": 0.9575,
+          "used_fallback": false,
+          "var_x2": 1.82361,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.900995,
+          "bic": 14.6101,
+          "dic": 14.0042,
+          "dic_effective_params": 0.363301,
+          "mle_parameters": [
+            3.33333
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 1.14,
+          "used_fallback": false,
+          "var_x2": 2.18149,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.900995,
+          "bic": 14.313,
+          "dic": 13.0589,
+          "dic_effective_params": 0.71812,
+          "mle_parameters": [
+            3.12987,
+            0.915346
+          ]
+        }
+      }
+    },
+    {
+      "name": "tiny4_cens_high",
+      "times": [
+        1.0,
+        2.0,
+        3.0,
+        100.0
+      ],
+      "event": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "bins": 2,
+      "numreps": 100,
+      "native_results": {
+        "InverseGamma": {
+          "mean_x2": 0.87,
+          "used_fallback": false,
+          "var_x2": 0.235455,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 19.5996,
+          "dic": 18.3778,
+          "dic_effective_params": 0.728283,
+          "mle_parameters": [
+            0.474834,
+            1.03419
+          ]
+        },
+        "Exponential": {
+          "mean_x2": 0.99,
+          "used_fallback": false,
+          "var_x2": 0.01,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 28.7753,
+          "dic": 28.1846,
+          "dic_effective_params": 0.374309,
+          "mle_parameters": [
+            35.3333
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 1.0,
+          "used_fallback": false,
+          "var_x2": 0.0,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 18.4169,
+          "dic": 14.258,
+          "dic_effective_params": 1.00719e-12,
+          "mle_parameters": [
+            153.17,
+            1.00917,
+            332.446
+          ]
+        },
+        "LogNormal": {
+          "mean_x2": 1.16,
+          "used_fallback": false,
+          "var_x2": 0.782222,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 22.1903,
+          "dic": 21.0274,
+          "dic_effective_params": 0.760854,
+          "mle_parameters": [
+            1.8841,
+            2.31589
+          ]
+        },
+        "Weibull": {
+          "mean_x2": 1.18,
+          "used_fallback": false,
+          "var_x2": 0.633939,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 23.7518,
+          "dic": 22.3245,
+          "dic_effective_params": 0.619873,
+          "mle_parameters": [
+            0.398591,
+            21.212
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 1.24,
+          "used_fallback": false,
+          "var_x2": 1.39636,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 22.0672,
+          "dic": 21.2007,
+          "dic_effective_params": 0.941614,
+          "mle_parameters": [
+            0.770495,
+            -1.11298
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 1.58,
+          "used_fallback": false,
+          "var_x2": 1.6198,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 24.8136,
+          "dic": 23.3321,
+          "dic_effective_params": 0.587357,
+          "mle_parameters": [
+            0.294484,
+            211.429
+          ]
+        }
+      }
+    },
+    {
+      "name": "tiny4_cens_half",
+      "times": [
+        1.0,
+        2.0,
+        3.0,
+        4.0
+      ],
+      "event": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "bins": 2,
+      "numreps": 100,
+      "native_results": {
+        "LogNormal": {
+          "mean_x2": 0.71,
+          "used_fallback": false,
+          "var_x2": 0.692828,
+          "quantile_95": 1.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 12.4045,
+          "dic": 11.1107,
+          "dic_effective_params": 0.686842,
+          "mle_parameters": [
+            1.15025,
+            0.817834
+          ]
+        },
+        "Exponential": {
+          "mean_x2": 0.81,
+          "used_fallback": false,
+          "var_x2": 1.36758,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 11.824,
+          "dic": 11.1295,
+          "dic_effective_params": 0.310951,
+          "mle_parameters": [
+            5.0
+          ]
+        },
+        "InverseGamma": {
+          "mean_x2": 0.82,
+          "used_fallback": false,
+          "var_x2": 0.755152,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 12.3183,
+          "dic": 10.9896,
+          "dic_effective_params": 0.666702,
+          "mle_parameters": [
+            1.29145,
+            3.06852
+          ]
+        },
+        "Weibull": {
+          "mean_x2": 0.87,
+          "used_fallback": false,
+          "var_x2": 1.08394,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 12.5697,
+          "dic": 11.5327,
+          "dic_effective_params": 0.846932,
+          "mle_parameters": [
+            1.72106,
+            4.00561
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 0.88,
+          "used_fallback": false,
+          "var_x2": 1.07636,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 12.5432,
+          "dic": 11.652,
+          "dic_effective_params": 0.9282,
+          "mle_parameters": [
+            2.04947,
+            -2.37595
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 1.07,
+          "used_fallback": false,
+          "var_x2": 1.74253,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 13.9295,
+          "dic": 11.5627,
+          "dic_effective_params": 0.859858,
+          "mle_parameters": [
+            2.0453,
+            3.19594,
+            0.986699
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 1.34,
+          "used_fallback": false,
+          "var_x2": 1.72162,
+          "quantile_95": 4.0,
+          "rychlik_p_bound_95": 0.758338,
+          "bic": 12.5117,
+          "dic": 11.0906,
+          "dic_effective_params": 0.632836,
+          "mle_parameters": [
+            2.26996,
+            1.6425
+          ]
+        }
+      }
+    },
+    {
+      "name": "tiny8_cens4",
+      "times": [
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0
+      ],
+      "event": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false
+      ],
+      "bins": 4,
+      "numreps": 100,
+      "native_results": {
+        "LogNormal": {
+          "mean_x2": 2.28,
+          "used_fallback": false,
+          "var_x2": 2.56727,
+          "quantile_95": 7.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 28.9547,
+          "dic": 26.4648,
+          "dic_effective_params": 0.799112,
+          "mle_parameters": [
+            1.77654,
+            0.939525
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 2.28,
+          "used_fallback": false,
+          "var_x2": 3.21374,
+          "quantile_95": 7.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 28.889,
+          "dic": 26.655,
+          "dic_effective_params": 0.955159,
+          "mle_parameters": [
+            1.92434,
+            -3.45225
+          ]
+        },
+        "Weibull": {
+          "mean_x2": 2.69,
+          "used_fallback": false,
+          "var_x2": 7.22616,
+          "quantile_95": 7.0,
+          "rychlik_p_bound_95": 1.0,
+          "bic": 28.5632,
+          "dic": 26.2207,
+          "dic_effective_params": 0.890563,
+          "mle_parameters": [
+            1.66705,
+            7.40503
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 2.94,
+          "used_fallback": false,
+          "var_x2": 12.0166,
+          "quantile_95": 11.0,
+          "rychlik_p_bound_95": 0.195431,
+          "bic": 30.6426,
+          "dic": 26.1422,
+          "dic_effective_params": 0.84901,
+          "mle_parameters": [
+            1.66653,
+            7.40421,
+            2.41014e-08
+          ]
+        },
+        "InverseGamma": {
+          "mean_x2": 3.0,
+          "used_fallback": false,
+          "var_x2": 8.40404,
+          "quantile_95": 11.0,
+          "rychlik_p_bound_95": 0.195431,
+          "bic": 29.5569,
+          "dic": 27.1052,
+          "dic_effective_params": 0.821157,
+          "mle_parameters": [
+            0.874906,
+            3.39143
+          ]
+        },
+        "Exponential": {
+          "mean_x2": 3.21,
+          "used_fallback": false,
+          "var_x2": 12.107,
+          "quantile_95": 11.0,
+          "rychlik_p_bound_95": 0.195431,
+          "bic": 27.6572,
+          "dic": 26.437,
+          "dic_effective_params": 0.411041,
+          "mle_parameters": [
+            9.0
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 5.59,
+          "used_fallback": false,
+          "var_x2": 36.3049,
+          "quantile_95": 17.0,
+          "rychlik_p_bound_95": 0.011779,
+          "bic": 28.6613,
+          "dic": 26.0243,
+          "dic_effective_params": 0.725152,
+          "mle_parameters": [
+            1.97454,
+            3.5808
+          ]
+        }
+      }
+    },
+    {
+      "name": "exp20_complete",
+      "times": [
+        24.042086,
+        23.361897,
+        23.84761,
+        2.797943,
+        0.864374,
+        14.526605,
+        14.099607,
+        31.24296,
+        0.792942,
+        10.465608,
+        0.704363,
+        10.890236,
+        17.313274,
+        3.868948,
+        12.315857,
+        1.537733,
+        0.915773,
+        3.151792,
+        9.011993,
+        4.129853
+      ],
+      "event": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "bins": 4,
+      "numreps": 2000,
+      "native_results": {
+        "Exponential": {
+          "mean_x2": 3.2484,
+          "used_fallback": false,
+          "var_x2": 6.12248,
+          "quantile_95": 8.4,
+          "rychlik_p_bound_95": 0.760977,
+          "bic": 137.028,
+          "dic": 134.971,
+          "dic_effective_params": 0.462066,
+          "mle_parameters": [
+            10.4941
+          ]
+        },
+        "Weibull": {
+          "mean_x2": 3.7596,
+          "used_fallback": false,
+          "var_x2": 8.42658,
+          "quantile_95": 8.4,
+          "rychlik_p_bound_95": 0.760977,
+          "bic": 140.024,
+          "dic": 135.999,
+          "dic_effective_params": 0.978493,
+          "mle_parameters": [
+            1.0025,
+            10.5046
+          ]
+        },
+        "LogOddsRate": {
+          "mean_x2": 3.7708,
+          "used_fallback": false,
+          "var_x2": 8.44385,
+          "quantile_95": 9.2,
+          "rychlik_p_bound_95": 0.529636,
+          "bic": 143.019,
+          "dic": 135.954,
+          "dic_effective_params": 0.956718,
+          "mle_parameters": [
+            1.00341,
+            10.5039,
+            1.41701e-08
+          ]
+        },
+        "LogNormal": {
+          "mean_x2": 4.0812,
+          "used_fallback": false,
+          "var_x2": 12.5451,
+          "quantile_95": 10.8,
+          "rychlik_p_bound_95": 0.254614,
+          "bic": 142.093,
+          "dic": 138.056,
+          "dic_effective_params": 0.969445,
+          "mle_parameters": [
+            1.75628,
+            1.25524
+          ]
+        },
+        "LogLogistic": {
+          "mean_x2": 4.2708,
+          "used_fallback": false,
+          "var_x2": 10.401,
+          "quantile_95": 10.0,
+          "rychlik_p_bound_95": 0.367646,
+          "bic": 143.915,
+          "dic": 139.866,
+          "dic_effective_params": 0.968623,
+          "mle_parameters": [
+            1.31138,
+            -2.4224
+          ]
+        },
+        "Gamma": {
+          "mean_x2": 4.6114,
+          "used_fallback": false,
+          "var_x2": 19.3561,
+          "quantile_95": 12.4,
+          "rychlik_p_bound_95": 0.121412,
+          "bic": 140.015,
+          "dic": 135.863,
+          "dic_effective_params": 0.905794,
+          "mle_parameters": [
+            0.973913,
+            10.7752
+          ]
+        },
+        "InverseGamma": {
+          "mean_x2": 5.8484,
+          "used_fallback": false,
+          "var_x2": 22.1322,
+          "quantile_95": 12.4,
+          "rychlik_p_bound_95": 0.121412,
+          "bic": 146.221,
+          "dic": 142.202,
+          "dic_effective_params": 0.978346,
+          "mle_parameters": [
+            0.770422,
+            2.057
+          ]
+        }
+      }
+    }
+  ]
+}

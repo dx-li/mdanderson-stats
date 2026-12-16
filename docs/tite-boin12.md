@@ -172,6 +172,37 @@ analyses permanently eliminated doses. Exact complete-data reduction and
 invariance to additional follow-up are checked in the
 [final-selection audit](../research/tite-boin12-final-and-bda-audit.md).
 
+## Live V1.4.3.0 Day-315 cross-check
+
+Direct live probing of the MD Anderson TITE-BOIN12 Shiny app (V1.4.3.0,
+PID 1062, verified December 16, 2026) resolved the Day-315 Table 2 discrepancy
+and pinpointed a small pending-imputation difference in the app's `Trial Conduct`
+desirability calculation:
+
+- **Decision agreement (resolving printed Table 2)**: on Case A (`<= 50%`
+  pending at dose 3: 2 DLTs, 2 no-DLTs at 90d, 2 pending at 20d with windows
+  `DLTa=60d, EFFa=90d`, giving `ESS_T = 14/3 = 4.67` and `Pr(tox) = 0.43`),
+  live V1.4.3.0 recommends **Dose 2** under both `(phi_T=0.30, phi_E=0.25)`
+  and `(phi_T=0.25, phi_E=0.25)`, matching Python AL and confirming that the
+  printed Table 2 assignment to Dose 3 on Day 315 was a paper illustration
+  discrepancy rather than a divergence from the software. On Case B (`> 50%`
+  pending: 4 pending at 40d), both live V1.4.3.0 and Python AL **suspend
+  accrual** (`suspend_pending`).
+- **Marginal `Pr(tox)` / `Pr(eff)` and completed/untried desirabilities**:
+  exact match to all displayed decimals (`Pr(tox)=[0, 0, 0.43]`,
+  `Pr(eff)=[0.33, 0.67, 0.67]` in Case A and `[0.33, 0.67, 0.26]` in Case B;
+  completed/untried desirabilities `[0.253, 0.482, ..., 0.285, 0.285]` at
+  `phi_T=0.30` and `[0.238, 0.463, ..., 0.275, 0.275]` at `phi_T=0.25`).
+- **Pending-dose desirability (`pending_imputation`)**: by default,
+  `tite_boin12_posterior` and `tite_boin12_decision` use the paper's
+  Zhou et al. (2022) conditional-survival imputation (`pending_imputation="conditional"`,
+  `p*(1 - w) / ((1 - p) + p*(1 - w))`), which gives D3 desirability `0.285`
+  (Case A, `phi_T=0.30`), `0.264` (Case A, `phi_T=0.25`), and `0.032`
+  (Case B, `phi_T=0.25`). Live V1.4.3.0 `Trial Conduct` instead substitutes the
+  unconditional effective-binomial MLE (`p = y / ESS`) for pending patients
+  (`pending_imputation="unconditional"`), matching all three live D3 scores to
+  every displayed decimal place: `0.283`, `0.262`, and `0.026`.
+
 ## Source verification and remaining uncertainty
 
 The [calendar replay driver](tite-boin12-calendar.md) wraps these decisions

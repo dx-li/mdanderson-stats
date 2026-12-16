@@ -8,8 +8,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from mdanderson_stats.u2oet_decision import U2OETCriteria, u2oet_allocation, u2oet_posterior
+from mdanderson_stats.u2oet import U2OETMarginal, u2oet_probabilities
+from mdanderson_stats.u2oet_decision import (
+    U2OETCriteria,
+    U2OETPosterior,
+    u2oet_allocation,
+    u2oet_posterior,
+)
 from mdanderson_stats.u2oet_desktop_study import (
+    map_u2oet_native_priors,
     merge_u2oet_desktop_batches,
     parse_u2oet_default_utility,
     parse_u2oet_model_params,
@@ -23,9 +30,16 @@ from mdanderson_stats.u2oet_desktop_study import (
     read_u2oet_desktop_directory,
     read_u2oet_desktop_study,
     simulate_u2oet_desktop,
+    u2oet_native_acceptability,
+    u2oet_native_parameter_names,
+    unmap_u2oet_native_priors,
 )
 from mdanderson_stats.u2oet_fit import fit_u2oet, u2oet_parameter_names
-from mdanderson_stats.u2oet_patients import u2oet_next_patient
+from mdanderson_stats.u2oet_patients import (
+    u2oet_native_cohort_state,
+    u2oet_next_patient,
+    u2oet_patients,
+)
 from mdanderson_stats.u2oet_report import (
     read_u2oet_study_report_json,
     u2oet_posterior_histograms,
@@ -155,13 +169,28 @@ def test_cached_u2oet_example_folders_parse_and_roundtrip(rel_path, model, le, l
     assert study.efficacy_levels == le
     assert study.toxicity_levels == lt
     assert study.fixed_cohort_size == 3
+    assert study.cohort_sizes == (3, 3, 3)
     assert study.initial_dose_pair == (0, 1)
     assert len(study.scenarios) == 12
-    assert study.prior_mean is None
-    assert study.prior_sd is None
     assert study.raw_native_prior_means is not None
     assert study.raw_native_prior_sds is not None
-    assert any("unverified" in note.lower() for note in study.input_notes)
+    if model == "gao":
+        assert study.prior_mean is None
+        assert study.prior_sd is None
+        gao_m, gao_s = map_u2oet_native_priors(
+            study.raw_native_prior_means,
+            study.raw_native_prior_sds,
+            efficacy_levels=le,
+            toxicity_levels=lt,
+            model="gao",
+        )
+        assert gao_m.size == len(u2oet_native_parameter_names(le, lt, model="gao")) - 1
+        assert gao_s.shape == gao_m.shape
+    else:
+        expected_dim = len(u2oet_parameter_names(le, lt, model=model)) - 1
+        assert study.prior_mean is not None and study.prior_mean.shape == (expected_dim,)
+        assert study.prior_sd is not None and study.prior_sd.shape == (expected_dim,)
+        assert any("verified u2oet.exe v1.8" in note.lower() for note in study.input_notes)
     if data_name is not None:
         pts = study.patients_summary()
         assert int(pts.treated.sum()) == 60
@@ -177,13 +206,18 @@ def test_parsers_cover_guide_and_bundled_keywords_and_reject_invalid():
     assert guide_study.model == bundled_study.model == "pds"
     assert guide_study.dose_counts == bundled_study.dose_counts == (2, 2)
     assert guide_study.fixed_cohort_size == bundled_study.fixed_cohort_size == 3
+    assert guide_study.cohort_sizes == bundled_study.cohort_sizes == (3, 3, 3)
     assert guide_study.initial_dose_pair == bundled_study.initial_dose_pair == (0, 0)
     assert guide_study.top_randomization == bundled_study.top_randomization == 2
     assert guide_study.greedy is False
-    assert guide_study.prior_mean is None
+    assert guide_study.prior_mean is not None and guide_study.prior_mean.shape == (12,)
     assert bundled_study.raw_native_prior_means is not None
     assert len(bundled_study.raw_native_prior_means) == 13
     assert len(bundled_study.raw_native_prior_sds or ()) == 35
+    unmapped = read_u2oet_desktop_bundle(
+        _synthetic_bundle(use_guide_keys=True), map_native_priors=False
+    )
+    assert unmapped.prior_mean is None
     assert read_u2oet_desktop_study(guide_study.to_json()).to_json() == guide_study.to_json()
 
     # Direct standalone parser checks
@@ -455,8 +489,10 @@ def test_multibatch_oc_simulation_merge_exact_equivalence_and_reports():
     assert parsed["schema"] == "mdanderson-stats.u2oet-study-report"
     contracts = parsed["unverified_native_contracts"]
     assert isinstance(contracts, dict)
-    assert contracts["native_prior_vector_ordering_verified"] is False
-    assert contracts["native_make_final_decision_verified"] is False
+    assert contracts["native_prior_vector_ordering_verified"] is True
+    assert contracts["native_make_final_decision_verified"] is True
+    assert contracts["native_rng_or_report_byte_identity"] is False
+    assert contracts["clinical_validation"] is False
 
     # Also check U2OETAllocation branch
     alloc_json = u2oet_study_report_json(study_with_pts, posterior=post, decision=alloc_dec)
@@ -480,7 +516,7 @@ def test_multibatch_oc_simulation_merge_exact_equivalence_and_reports():
     assert "PiE_PiT_U_D1_P3.txt" in report_html
 
 
-def test_batch_rejects_unverified_split_cohorts_and_missing_priors():
+def test_batch_supports_verified_split_cohorts_and_rejects_missing_priors():
     bundle = _synthetic_bundle(use_guide_keys=False)
     bundle["U2OET_TrialParams.txt"] = bundle["U2OET_TrialParams.txt"].replace(
         "CohortSize_NewDose 3", "CohortSize_NewDose 2"
@@ -488,14 +524,232 @@ def test_batch_rejects_unverified_split_cohorts_and_missing_priors():
     mean, sd = _illustrative_binary_priors("pds")
     study = read_u2oet_desktop_bundle(bundle, prior_mean=mean, prior_sd=sd)
     assert study.fixed_cohort_size is None
-    assert any("split cohort" in note.lower() for note in study.input_notes)
-    with pytest.raises(ValueError, match="split cohort"):
-        simulate_u2oet_desktop(
-            study, study.scenario(1), repetitions=1, seed=1, draws=8, warmup=0, chains=2
-        )
+    assert study.cohort_sizes == (3, 2, 3)
+    assert any("split-cohort" in note.lower() for note in study.input_notes)
+    batch = simulate_u2oet_desktop(
+        study,
+        study.scenario(1),
+        repetitions=2,
+        seed=77009,
+        final_scope="native",
+        draws=12,
+        warmup=6,
+        chains=2,
+        coordinate_updates=False,
+    )
+    assert batch.trials == 2
+    reopened = read_u2oet_desktop_batch(batch.to_json())
+    assert reopened.configuration_sha256 == batch.configuration_sha256
 
-    no_prior = read_u2oet_desktop_bundle(_synthetic_bundle(use_guide_keys=True))
-    with pytest.raises(ValueError, match="explicit Python-ordered"):
+    no_prior = read_u2oet_desktop_bundle(
+        _synthetic_bundle(use_guide_keys=True), map_native_priors=False
+    )
+    with pytest.raises(ValueError, match="prior_mean and prior_sd are required"):
         simulate_u2oet_desktop(
             no_prior, no_prior.scenario(1), repetitions=1, seed=1, draws=8, warmup=0, chains=2
         )
+
+
+def test_native_reference_fixture_parameter_indices_likelihood_and_allocation():
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "u2oet-native-reference.json"
+    ref = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    # 1. Verified native parameter ordering across all 4 ModelTypes
+    idx_ref = ref["native_parameter_indices"]
+    assert list(u2oet_native_parameter_names(2, 2, model="pds")) == idx_ref["pds_2e_2t"]
+    assert list(u2oet_native_parameter_names(4, 4, model="pds")) == idx_ref["pds_4e_4t"]
+    assert list(u2oet_native_parameter_names(4, 4, model="cmi")) == idx_ref["cmi_4e_4t"]
+    assert list(u2oet_native_parameter_names(4, 4, model="pds+cmi")) == idx_ref["pds_cmi_4e_4t"]
+    assert list(u2oet_native_parameter_names(4, 4, model="gao")) == idx_ref["gao_4e_4t"]
+
+    # Round-trip map / unmap for every model
+    for model, le, lt in (
+        ("pds", 2, 2),
+        ("pds", 4, 4),
+        ("cmi", 4, 4),
+        ("pds+cmi", 4, 4),
+        ("gao", 4, 4),
+    ):
+        native_names = u2oet_native_parameter_names(le, lt, model=model)
+        raw_m = np.arange(1.0, len(native_names) + 1.0)
+        raw_s = np.full(35, 10.0)
+        py_m, py_s = map_u2oet_native_priors(
+            raw_m, raw_s, efficacy_levels=le, toxicity_levels=lt, model=model
+        )
+        back_m, back_s = unmap_u2oet_native_priors(
+            py_m,
+            py_s,
+            efficacy_levels=le,
+            toxicity_levels=lt,
+            model=model,
+            association_mean=float(raw_m[-1]),
+            association_sd=10.0,
+        )
+        np.testing.assert_allclose(back_m, raw_m)
+        np.testing.assert_allclose(back_s, raw_s[: len(native_names)])
+
+    # 2. Live U2OET.exe Model_PDS/2E_2T 60P LogLikelihoodAtMean, LogPriorAtMean & top-3 ARand
+    live = ref["live_pds_2e_2t_60p"]
+    doses1 = np.asarray(live["doses1"], dtype=float)
+    doses2 = np.asarray(live["doses2"], dtype=float)
+    counts = np.asarray(live["complete_counts_e_t"], dtype=float)
+    post_native = np.asarray(live["native_posterior_mean_params"], dtype=float)
+    prior_native = np.asarray(live["native_prior_means"], dtype=float)
+    sd_val = float(live["native_prior_sd_scalar"])
+
+    py_post_m, _ = map_u2oet_native_priors(
+        post_native, np.full(13, sd_val), efficacy_levels=2, toxicity_levels=2, model="pds"
+    )
+    py_prior_m, py_prior_s = map_u2oet_native_priors(
+        prior_native, np.full(35, sd_val), efficacy_levels=2, toxicity_levels=2, model="pds"
+    )
+    eff_m = U2OETMarginal(
+        intercepts=np.array([py_post_m[0]]),
+        slopes=np.array([[py_post_m[1], py_post_m[2]]]),
+        powers=np.exp(np.array([py_post_m[3], py_post_m[4]])),
+        link=float(np.exp(py_post_m[5])),
+    )
+    tox_m = U2OETMarginal(
+        intercepts=np.array([py_post_m[6]]),
+        slopes=np.array([[py_post_m[7], py_post_m[8]]]),
+        powers=np.exp(np.array([py_post_m[9], py_post_m[10]])),
+        link=float(np.exp(py_post_m[11])),
+    )
+    probs = u2oet_probabilities(
+        doses1, doses2, efficacy=eff_m, toxicity=tox_m, association=float(post_native[-1])
+    )
+    ll_at_mean = float(np.sum(counts * probs.log_joint))
+    assert np.isclose(ll_at_mean, float(live["log_likelihood_at_mean"]), atol=2e-3)
+
+    lp_at_mean = float(
+        np.sum(
+            -0.5 * np.log(2.0 * np.pi)
+            - np.log(py_prior_s)
+            - 0.5 * ((py_post_m - py_prior_m) / py_prior_s) ** 2
+        )
+    )
+    assert np.isclose(lp_at_mean, float(live["log_prior_at_mean"]), atol=2e-3)
+
+    # Exact top-3 utility-proportional randomization probabilities match U2OET.exe to 5 decimals
+    u_grid = np.asarray(live["posterior_mean_utility"], dtype=float)
+    pe_grid = np.asarray(live["prob_inefficacious"], dtype=float)
+    pt_grid = np.asarray(live["prob_toxic"], dtype=float)
+    post_ref = U2OETPosterior(
+        mean_utility=u_grid,
+        inefficacy_probability=pe_grid,
+        toxicity_probability=pt_grid,
+        acceptable=np.ones((3, 3), dtype=bool),
+        draws=int(live["mcmc_samples_kept"]),
+    )
+    alloc = u2oet_allocation(
+        post_ref,
+        np.asarray(live["treated_counts"], dtype=float),
+        surplus=3,
+        top=3,
+        initial=(0, 1),
+        greedy=False,
+    )
+    assert alloc.best == (1, 1)  # 1-based (2, 2)
+    np.testing.assert_allclose(
+        alloc.probabilities,
+        np.asarray(live["randomization_probabilities_top3"], dtype=float),
+        atol=2e-5,
+    )
+
+
+def test_native_split_cohort_state_and_legacy_1_8_acceptability_profiles():
+    # Split cohort (First=3, NewDose=2, OldDose=4):
+    # Patients 1-3 at (1,1): first cohort closes at 3.
+    recs_3 = np.array([[1, 1, 1, 1, 0], [2, 1, 1, 1, 0], [3, 1, 1, 1, 0]], dtype=float)
+    st3 = u2oet_native_cohort_state(
+        u2oet_patients(recs_3, dose_counts=(3, 3), efficacy_levels=2, toxicity_levels=2),
+        cohort_sizes=(3, 2, 4),
+    )
+    assert st3.stage == "first" and st3.cohort_size == 3 and not st3.in_open_cohort
+
+    # Patient 4 moves to new dose (1,2): new-dose cohort of size 2 opens (position 1).
+    recs_4 = np.vstack([recs_3, [4, 1, 2, 1, 0]])
+    st4 = u2oet_native_cohort_state(
+        u2oet_patients(recs_4, dose_counts=(3, 3), efficacy_levels=2, toxicity_levels=2),
+        cohort_sizes=(3, 2, 4),
+    )
+    assert st4.stage == "new_dose" and st4.cohort_size == 2 and st4.in_open_cohort
+    assert st4.cohort_position == 1
+
+    # Patient 5 at (1,2): new-dose cohort closes (trailing=2 == c_new).
+    recs_5 = np.vstack([recs_4, [5, 1, 2, 1, 0]])
+    st5 = u2oet_native_cohort_state(
+        u2oet_patients(recs_5, dose_counts=(3, 3), efficacy_levels=2, toxicity_levels=2),
+        cohort_sizes=(3, 2, 4),
+    )
+    assert st5.stage == "new_dose" and not st5.in_open_cohort
+
+    # Patient 6 returns to old dose (1,1): old-dose cohort of size 4 opens!
+    recs_6 = np.vstack([recs_5, [6, 1, 1, 1, 0]])
+    st6 = u2oet_native_cohort_state(
+        u2oet_patients(recs_6, dose_counts=(3, 3), efficacy_levels=2, toxicity_levels=2),
+        cohort_sizes=(3, 2, 4),
+    )
+    assert st6.stage == "old_dose" and st6.cohort_size == 4 and st6.in_open_cohort
+    assert st6.cohort_position == 1
+
+    # Legacy v1.8 acceptability: lowest-dose D(1,1) restoration when total_bad_tox < 3
+    pts_2tox = u2oet_patients(
+        np.array([[1, 1, 1, 0, 1], [2, 1, 1, 0, 1]], dtype=float),
+        dose_counts=(2, 2),
+        efficacy_levels=2,
+        toxicity_levels=2,
+    )
+    high_tox_post = U2OETPosterior(
+        mean_utility=np.array([[30.0, 25.0], [20.0, 15.0]]),
+        inefficacy_probability=np.zeros((2, 2)),
+        toxicity_probability=np.full((2, 2), 0.99),
+        acceptable=np.zeros((2, 2), dtype=bool),
+        draws=100,
+    )
+    crit = U2OETCriteria(
+        efficacy_level=1,
+        toxicity_level=1,
+        min_efficacy=0.40,
+        max_toxicity=0.45,
+        inefficacy_cutoff=0.90,
+        toxicity_cutoff=0.90,
+    )
+    safe_res = u2oet_native_acceptability(high_tox_post, pts_2tox, criteria=crit, profile="safe")
+    assert (
+        safe_res.n_acceptable == 0 and safe_res.best is None and not safe_res.lowest_dose_restored
+    )
+    leg_res = u2oet_native_acceptability(
+        high_tox_post, pts_2tox, criteria=crit, profile="legacy_1_8"
+    )
+    assert leg_res.lowest_dose_restored is True
+    assert leg_res.n_acceptable == 1 and leg_res.best == (0, 0)
+    assert int(leg_res.status[0, 0]) == 1 and int(leg_res.status[0, 1]) == -2
+
+    # Downward inefficacy propagation in legacy_1_8: (1,2) inefficacious marks (1,1) too
+    pts_ineff = u2oet_patients(
+        np.array(
+            [
+                [1, 1, 1, 1, 0],
+                [2, 1, 2, 0, 0],
+                [3, 1, 2, 0, 0],
+                [4, 1, 2, 0, 0],
+                [5, 1, 2, 0, 0],
+            ],
+            dtype=float,
+        ),
+        dose_counts=(2, 2),
+        efficacy_levels=2,
+        toxicity_levels=2,
+    )
+    ineff_post = U2OETPosterior(
+        mean_utility=np.array([[40.0, 45.0], [50.0, 55.0]]),
+        inefficacy_probability=np.array([[0.50, 0.95], [0.10, 0.05]]),
+        toxicity_probability=np.zeros((2, 2)),
+        acceptable=np.array([[True, False], [True, True]]),
+        draws=100,
+    )
+    leg_ineff = u2oet_native_acceptability(
+        ineff_post, pts_ineff, criteria=crit, profile="legacy_1_8"
+    )
+    assert int(leg_ineff.status[0, 1]) == -1 and int(leg_ineff.status[0, 0]) == -1

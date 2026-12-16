@@ -1,11 +1,16 @@
 # Accelerated titration for BOIN combinations
 
-`simulate_boin_combination(..., titration=True)` adds the accelerated-titration
-workflow from CRAN BOIN 2.7.2. The trial initially treats one patient at each
+`simulate_boin_combination(..., titration=True)` implements the accelerated-titration
+workflow from CRAN BOIN 2.7.2 together with the BOINComb V2.6.4.0 app controls
+(`Guide.pdf` Remarks 2, pp. 3–4). The trial initially treats one patient at each
 visited combination. After a non-DLT outcome it increases one drug by one
 level, choosing each direction with equal probability when both are available.
-At an edge, it follows the remaining direction. Titration ends at the first
-DLT or after treating the upper-right combination.
+At an edge, it follows the remaining direction. Titration ends at:
+1. the first DLT (`first_dlt`),
+2. the second moderate (grade 2) toxicity when `moderate_toxicity` is supplied
+   (`second_moderate_toxicity`),
+3. reaching `titration_cap` single-patient dose escalations (`titration_cap`), or
+4. treating the upper-right combination (`upper_right`).
 
 ```python
 import numpy as np
@@ -33,12 +38,13 @@ The 1,000-patient limit includes this extra enrollment. A cohort size of one
 disables titration, following the original simulator.
 
 The result retains the usual total patient/toxicity matrices and final MTD
-selection, plus immutable `titration_patients` and one-based
-`titration_endpoint` arrays. `titration_end_reason` is `first_dlt`,
-`upper_right`, `cohort_size_one`, or `not_requested`. When titration is
-inactive its count matrix and endpoint are zero. Ordinary safety monitoring,
-convergence stopping and final selection continue after the transition.
-R and NumPy random streams differ; matching seeds do not imply matching paths.
+selection, plus immutable `titration_patients`, `titration_moderate_toxicities`,
+and one-based `titration_endpoint` arrays. `titration_end_reason` is `first_dlt`,
+`second_moderate_toxicity`, `titration_cap`, `upper_right`, `cohort_size_one`,
+or `not_requested`. When titration is inactive its count matrices and endpoint
+are zero. Ordinary safety monitoring, convergence stopping and final selection
+continue after the transition. R and NumPy random streams differ; matching seeds
+do not imply matching paths.
 
 The simulator rejects an estimated retained/working state above 128 MiB before
 allocating trial arrays or drawing random values. This estimate includes
@@ -48,5 +54,5 @@ Nine deterministic cases execute the original R titration and first-cohort
 expressions and agree exactly with Python. A further 100 simulated trials
 without titration exactly reproduce the previously published results. The
 [source and validation audit](../research/boin-combination-titration-audit.md)
-records the remaining distinctions. App-specific moderate-toxicity stopping,
-its separate titration cap, 3+3 run-in and waterfall titration remain open.
+records the remaining distinctions. Waterfall-mode titration caps and
+moderate-toxicity stopping remain separate.

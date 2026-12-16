@@ -93,10 +93,16 @@ class BOINCombDesign:
     extra_safe: bool = False
     safety_offset: float = 0.05
     early_stop_patients: int | None = 100
+    three_plus_three_run_in: bool = False
     _base: BOINDesign = field(init=False, repr=False, compare=False)
     _interval_cache: dict[tuple[int, int], float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.three_plus_three_run_in, (bool, np.bool_)):
+            raise ValueError("three_plus_three_run_in must be boolean")
+        run_in = bool(self.three_plus_three_run_in)
+        if run_in and self.target != 0.25:
+            raise ValueError("three_plus_three_run_in requires target == 0.25")
         base = BOINDesign(
             self.target,
             self.safe_probability,
@@ -104,6 +110,7 @@ class BOINCombDesign:
             elimination_probability=self.elimination_probability,
             extra_safe=self.extra_safe,
             safety_offset=self.safety_offset,
+            stay_at_one_of_three=run_in,
             early_stop_patients=self.early_stop_patients,
         )
         object.__setattr__(self, "target", base.target)
@@ -111,6 +118,7 @@ class BOINCombDesign:
         object.__setattr__(self, "toxic_probability", base.toxic_probability)
         object.__setattr__(self, "elimination_probability", base.elimination_probability)
         object.__setattr__(self, "safety_offset", base.safety_offset)
+        object.__setattr__(self, "three_plus_three_run_in", run_in)
         object.__setattr__(self, "_base", base)
         object.__setattr__(self, "_interval_cache", {})
 
@@ -136,9 +144,34 @@ class BOINCombDesign:
     def deescalation_boundary(self) -> float:
         return self._base.deescalation_boundary
 
+    def _boundary_arrays(self, maximum: int) -> tuple[NDArray[np.int64], ...]:
+        """Return cached (n, escalate_max, deescalate_min, eliminate_min, lowest_stop_min).
+
+        When ``three_plus_three_run_in`` is enabled (BOINComb V2.6.4.0 Guide
+        Remarks 3, target 0.25), imposes the 3+3 rule at n = 3 (escalate 0/3,
+        stay 1/3, de-escalate >= 2/3) and n = 6 (escalate 0/6 or 1/6,
+        de-escalate >= 2/6).
+        """
+        n, escalate, deescalate, eliminate, stop = self._base._boundary_arrays(maximum)
+        if not self.three_plus_three_run_in:
+            return (n, escalate, deescalate, eliminate, stop)
+        esc = np.array(escalate, copy=True)
+        deesc = np.array(deescalate, copy=True)
+        if maximum >= 3:
+            esc[2] = 0
+            deesc[2] = 2
+        if maximum >= 6:
+            esc[5] = 1
+            deesc[5] = 2
+        return (n, _owned(esc), _owned(deesc), eliminate, stop)
+
     def boundary_table(self, max_patients: int = 150) -> BOINBoundaryTable:
         """Return the scalar BOIN cutoffs shared by every combination cell."""
-        return self._base.boundary_table(max_patients)
+        base_table = self._base.boundary_table(max_patients)
+        if not self.three_plus_three_run_in:
+            return base_table
+        arrays = self._boundary_arrays(int(base_table.patients.size))
+        return BOINBoundaryTable(*arrays)
 
     def _state(
         self,
@@ -212,7 +245,7 @@ class BOINCombDesign:
             and n[i, j] >= self.early_stop_patients
         ):
             return BOINCombDecision("stop_precision", None, state, posterior)
-        _, escalate_max, deescalate_min, _, _ = self._base._boundary_arrays(max(1, int(n[i, j])))
+        _, escalate_max, deescalate_min, _, _ = self._boundary_arrays(max(1, int(n[i, j])))
         k = int(n[i, j]) - 1
         if y[i, j] <= escalate_max[k]:
             move = ((1, 0), (0, 1))

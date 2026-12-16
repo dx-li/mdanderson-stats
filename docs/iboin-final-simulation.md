@@ -1,25 +1,25 @@
 # iBOIN final selection and complete-outcome simulation
 
-`select_iboin_mtd` accepts aggregate final patient and DLT counts. It computes
-the raw estimate as `y/n`, or, when borrowing is requested, as
-`(y + m*q)/(n + m)`, where `q` is the design skeleton and `m` is explicitly
-chosen as no prior ESS, original prior ESS, or robust-effective prior ESS.
-This follows the recovered iBOIN final-estimation help. It fits an increasing
-weighted isotonic regression over all treated doses, then applies safety and
-candidate-dose eligibility. Untreated doses are never selected. The native
-program's isotonic weights, tie handling, and several prior-linkage details
-were not recovered; these are explicit Python policies, not native parity.
+`select_iboin_mtd` (and its explicit native preset `select_iboin_mtd_native`)
+accepts aggregate final patient and DLT counts. By default it implements the
+live-verified V1.6.3.0 iBOIN `Select MTD` rule: posterior
+`Beta(p0_j * n0_j + 0.05 + y_j, (1 - p0_j) * n0_j + 0.05 + n_j - y_j)` using
+original `prior_ess` (invariant to `robust_prior`), inverse posterior-variance
+PAVA weights (`isotonic_weights="inverse_variance"`), isotonic 95% credible
+intervals (`isotonic_interval`), standard BOIN tie-breaking (`tie_policy="boin"`),
+and optional `bound_mtd` filtering against the BOIN de-escalation boundary.
 
-The caller must choose `isotonic_weights`: `"patients"`, `"effective"`,
-`"equal"`, or a custom vector. For custom weights, aggregate selection ignores
-zero weights only at untreated doses and requires positive weights at treated
-doses. Simulations require custom weights positive at every dose because any
-dose may be treated. `eligible_doses` is an optional boolean candidate mask;
-treated doses outside it still contribute to the isotonic fit. Ties in
-distance from the target within an absolute tolerance of `1e-14` use the
-requested lowest/highest dose policy. The optional de-escalation-bound filter
-uses each dose's design boundary at its observed final sample size. If no dose
-survives, the returned selection is empty rather than falling back.
+For backwards compatibility with explicit legacy policies, callers may also
+specify `isotonic_weights` as `"patients"`, `"effective"`, `"equal"`, or a
+custom positive vector (which default to `beta_prior=0.0`, `tie_policy="lowest"`,
+and dose-specific de-escalation boundary lookup). For custom weights, aggregate
+selection ignores zero weights only at untreated doses and requires positive
+weights at treated doses. Simulations require custom weights positive at every
+dose because any dose may be treated. `eligible_doses` is an optional boolean
+candidate mask; treated doses outside it still contribute to the isotonic fit.
+Ties in distance from the target within an absolute tolerance of `1e-14` use
+the selected tie policy. If no dose survives an upper-bound filter, the
+returned selection is empty rather than falling back.
 
 ```python
 from mdanderson_stats import IBOINDesign, select_iboin_mtd

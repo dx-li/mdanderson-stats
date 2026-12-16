@@ -464,6 +464,7 @@ class BOIN12Design:
     exploration_patients: int = 9
     stay_patients: int = 6
     early_stop_patients: int | None = None
+    three_plus_three_run_in: bool = False
     _boin: BOINDesign = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -491,10 +492,16 @@ class BOIN12Design:
             or self.early_stop_patients <= 0
         ):
             raise ValueError("early_stop_patients must be a positive integer or None")
+        if not isinstance(self.three_plus_three_run_in, (bool, np.bool_)):
+            raise ValueError("three_plus_three_run_in must be boolean")
+        run_in = bool(self.three_plus_three_run_in)
+        if run_in and limit != 0.25:
+            raise ValueError("three_plus_three_run_in requires toxicity_limit == 0.25")
         object.__setattr__(self, "toxicity_limit", limit)
         object.__setattr__(self, "efficacy_limit", efficacy)
         object.__setattr__(self, "utilities", tuple(float(x) for x in self.utilities))
-        object.__setattr__(self, "_boin", BOINDesign(target=limit))
+        object.__setattr__(self, "three_plus_three_run_in", run_in)
+        object.__setattr__(self, "_boin", BOINDesign(target=limit, stay_at_one_of_three=run_in))
 
     @classmethod
     def from_tradeoff(
@@ -508,6 +515,7 @@ class BOIN12Design:
         exploration_patients: int = 9,
         stay_patients: int = 6,
         early_stop_patients: int | None = None,
+        three_plus_three_run_in: bool = False,
     ) -> Self:
         """Build a design using the app's ``pi_E - weight*pi_T`` tradeoff.
 
@@ -523,6 +531,7 @@ class BOIN12Design:
             exploration_patients=exploration_patients,
             stay_patients=stay_patients,
             early_stop_patients=early_stop_patients,
+            three_plus_three_run_in=three_plus_three_run_in,
         )
 
     def posterior(
@@ -580,15 +589,17 @@ class BOIN12Design:
             return BOIN12Decision("stop_safety", None, local, result)
         if self.early_stop_patients is not None and n[index] >= self.early_stop_patients:
             return BOIN12Decision("stop_precision", None, local, result)
+        run_in_override = bool(self.three_plus_three_run_in and n[index] == 3 and t[index] == 1)
+        deescalate = rate >= self._boin.deescalation_boundary and not run_in_override
         if (
             n[index] >= self.exploration_patients
-            and rate < self._boin.deescalation_boundary
+            and not deescalate
             and index + 1 < n.size
             and n[index + 1] == 0
             and all_allowed[index + 1]
         ):
             return BOIN12Decision("explore_escalate", current + 1, local, result)
-        if rate >= self._boin.deescalation_boundary:
+        if deescalate:
             # The app's admissibility rule remains a safety guard at the
             # destination; do not force assignment to an inadmissible lower dose.
             lower = max(current - 1, 1)
@@ -596,7 +607,14 @@ class BOIN12Design:
                 return BOIN12Decision("deescalate", lower, local, result)
             return BOIN12Decision("stop_no_admissible_neighbor", None, local, result)
         candidates = np.arange(max(0, index - 1), min(n.size, index + 2))
-        stay_mode = rate > self._boin.escalation_boundary and n[index] >= self.stay_patients
+        if run_in_override:
+            # Live V2.2.0.0 3+3 run-in suppresses de-escalation at 1/3 and compares {d, d+1}.
+            candidates = candidates[candidates >= index]
+        stay_mode = (
+            not run_in_override
+            and rate > self._boin.escalation_boundary
+            and n[index] >= self.stay_patients
+        )
         if stay_mode:
             candidates = candidates[candidates <= index]
         candidates = candidates[local[candidates]]

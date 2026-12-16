@@ -8,6 +8,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from mdanderson_stats.bayesian_chi_square import bcstte_rychlik_bound
+from mdanderson_stats.bcstte_native import (
+    BCSTTENativeReport,
+    bcstte_fallback_draws,
+    load_bcstte_native_report,
+    run_bcstte_native,
+)
 from mdanderson_stats.bcstte_report import (
     BCSTTE_FAMILIES,
     BCSTTEReport,
@@ -233,3 +240,105 @@ def test_report_json_roundtrip_and_three_table_html(tmp_path: Path) -> None:
     dup.write_text('{"format": "a", "format": "b"}', encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate JSON key"):
         load_bcstte_report(dup)
+
+
+def test_bcstte_native_matches_wine_reference_fixture() -> None:
+    """Native Laplace/censored BCSTTE workflow matches BCSTTE.exe MLEs, BIC, and Rychlik bounds."""
+    fixture_path = Path(__file__).parent / "fixtures" / "bcstte-native-reference.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    # 1. Exact Rychlik bound checks across J = 99, 100, 101, 1000
+    for check in fixture["rychlik_exact_checks"]:
+        arr = np.full(check["numreps"], check["quantile_95"], dtype=float)
+        bound = bcstte_rychlik_bound(arr, check["df"], quantile=0.95, native_indexing=True)
+        assert bound.p_value_bound == pytest.approx(check["native_p_bound"], rel=1e-4)
+
+    # 2. MLE, BIC, and sorted diagnostic consistency across complete & censored Wine probes
+    for case in fixture["synthetic_cases"]:
+        rep = run_bcstte_native(
+            case["times"],
+            event=case["event"],
+            bins=case["bins"],
+            numreps=400,
+            seed=12345,
+            dic_method="native_independent_mh",
+            dic_draws=600,
+            native_rychlik_indexing=True,
+        )
+        by_display = {f.display_name: f for f in rep.families}
+        assert len(by_display) == 7
+        assert [f.mean_x2 for f in rep.families] == sorted(f.mean_x2 for f in rep.families)
+
+        native = case["native_results"]
+        # Check well-identified families' MLEs and BICs against BCSTTE.exe outputs.
+        for fam_name in (
+            "Exponential",
+            "Weibull",
+            "LogNormal",
+            "LogLogistic",
+            "Gamma",
+            "InverseGamma",
+        ):
+            if fam_name not in native:
+                continue
+            py_fam = by_display[fam_name]
+            nat_fam = native[fam_name]
+            assert py_fam.bic == pytest.approx(nat_fam["bic"], abs=0.05), (
+                f"{case['name']} {fam_name} BIC mismatch"
+            )
+            np.testing.assert_allclose(
+                py_fam.mle_parameters,
+                nat_fam["mle_parameters"],
+                rtol=2e-2,
+                atol=1e-3,
+            )
+
+
+def test_bcstte_native_fallback_draws_discrete_mode_and_serialization(tmp_path: Path) -> None:
+    """Beta(5, 5) fallback, discrete censored mode, and JSON/HTML export work cleanly."""
+    mle = np.array([2.5, 10.0])
+    draws = bcstte_fallback_draws(mle, 2000, rng=7)
+    assert draws.shape == (2000, 2)
+    assert not draws.flags.writeable
+    assert np.all(draws >= 0.9 * mle[None, :])
+    assert np.all(draws <= 1.1 * mle[None, :])
+    np.testing.assert_allclose(draws.mean(axis=0), mle, rtol=1e-2)
+
+    # Discrete + censored data end-to-end
+    rng = np.random.default_rng(66)
+    times = np.maximum(1.0, np.rint(rng.gamma(2.5, 10.0, size=40)))
+    event = times < 35.0
+    rep = run_bcstte_native(
+        times,
+        event=event,
+        discrete=True,
+        bins=4,
+        numreps=200,
+        seed=99,
+        dic_method="spiegelhalter",
+        comments=("Rounded right-censored sample",),
+    )
+    assert rep.discrete is True
+    assert rep.n_censored == int(np.count_nonzero(~event))
+    assert len(rep.families) == 7
+    assert [f.mean_x2 for f in rep.families] == sorted(f.mean_x2 for f in rep.families)
+    for f in rep.families:
+        assert 0.0 <= f.rychlik_p_bound_95 <= 1.0
+        assert np.isfinite(f.bic)
+        assert np.isfinite(f.dic)
+
+    jpath = rep.save_json(tmp_path / "bcstte_native.json")
+    loaded = load_bcstte_native_report(jpath)
+    assert loaded == rep
+    assert isinstance(loaded, BCSTTENativeReport)
+
+    hpath = rep.save_html(tmp_path / "bcstte_native.html")
+    html = hpath.read_text(encoding="utf-8")
+    assert "Table 1: Input Options" in html
+    assert "Table 2: Bayesian Chi-Square and Related Statistics" in html
+    assert "Table 3: Distribution Parameters (MLE)" in html
+    assert "DIC # parameters" in html
+
+    # All-censored data must be rejected (matches BCSTTE.exe)
+    with pytest.raises(ValueError, match="at least one observation must be uncensored"):
+        run_bcstte_native([1.0, 2.0, 3.0], event=[False, False, False], numreps=50)

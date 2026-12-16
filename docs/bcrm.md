@@ -1,12 +1,13 @@
-# bCRM: single-outcome continual reassessment
+# bCRM: single-outcome and bivariate continual reassessment
 
 Catalog entry [15](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/15)
-is **partially implemented**. This module supplies the single-outcome logistic
-CRM supported by MD Anderson's bCRM program, with deterministic Bayesian
-posterior summaries. It is distinct from the unrelated CRAN package named
-`bcrm`. The original Windows application also supports a bivariate model and
-additional trial features; those are not implied by the scalar implementation.
-See [source records](bcrm-sources.json).
+is **fully implemented** (single-outcome CRM, bivariate toxicity/efficacy CRM,
+two-stage MTD→MED transitions, extreme-dose allocation and futility stopping,
+and post-trial 4PL Hill estimation). It is distinct from the unrelated CRAN
+package named `bcrm`. All previously undocumented native internals of
+`bCRMmodel.exe` v0.1.4 (bCRM v1.1.3) have been recovered via Wine execution
+and binary verification and cross-checked in
+`tests/fixtures/bcrm-native-reference.json`. See [source records](bcrm-sources.json).
 
 ## Curve and observations
 
@@ -181,41 +182,87 @@ study reports explicitly record that bivariate `Psi` association modeling,
 two-stage MTD/MED transitions, extreme-dose futility stopping, and post-trial
 four-parameter logistic fitting remain undocumented `bCRMmodel.exe` internals.
 
+## Bivariate model, two-stage control, futility, and 4PL (`bcrm_bivariate`)
+
+`mdanderson_stats.bcrm_bivariate` implements the complete native two-outcome
+and post-trial estimation workflows recovered from `bCRMmodel.exe` v0.1.4:
+
+- **Native allocator estimate convention**: Native `bCRMmodel.exe` passes the
+  posterior expectation `E[p_j(beta)]` (`dose_mean`), not the plug-in
+  `p_j(E[beta])`, to its MTD and MED allocators.
+- **Bivariate toxicity/efficacy model (`BCRMBivariateCurve`, `fit_bcrm_bivariate`)**:
+  In two-outcome mode (`outcome-type = 2`), `bCRMmodel.exe` averages the
+  toxicity and efficacy transformed dose vectors,
+  $x_j = \frac{1}{2}(x_j^{\text{tox}} + x_j^{\text{eff}})$, and fits two
+  one-dimensional bounded logistic posteriors (`Beta1` and `Beta2`) over
+  `Uniform[0, 3]` sharing $x_j$. When `tox_eff_allowed=True` (default), both
+  outcomes use all subjects; when `tox_eff_allowed=False`, `Beta2` conditions
+  exclusively on non-toxic subjects ($P(\text{Eff} \mid \text{No Tox})$).
+- **Native `Psi` and `s.d.Psi` (`bcrm_psi_summary`)**: In `bCRMmodel.exe`,
+  `Psi` does not enter a bivariate copula; it is a standalone joint-event rate
+  summary for $k = \#\{i : \text{Tox}_i = 1 \land \text{Eff}_i = 1\}$ out of
+  $N$ subjects: $\hat{\psi} = k / N$ (`0.5` when $N = 0$) with observed-information
+  standard error $\text{s.d.}(\hat{\psi}) = (1 + k / \hat{\psi}^2 + (N - k) / (1 - \hat{\psi})^2)^{-1/2}$.
+- **Empirical extreme-dose futility (`bcrm_futility_check`)**: Once both
+  extreme doses (lowest and highest) enroll at least `min_hilow` subjects,
+  `bCRMmodel.exe` stops for futility (`"Drug is ineffective - stopping"`)
+  strictly when the observed empirical proportion difference satisfies
+  $y_{D-1}/n_{D-1} - y_0/n_0 < \text{min\_diff}$ (on efficacy for
+  `futility_mode="efficacy"` or toxicity for `futility_mode="toxicity"`).
+  Exact equality continues.
+- **Native extreme-dose allocation (`bcrm_native_extreme_allocation_probability`)**:
+  Evaluates $p_T^{1 + \gamma(p_o - p_T)}$ clamped to
+  $[0.25\,p_T,\; \min(0.5,\, 4\,p_T)]$.
+- **Two-stage MTD→MED controller (`bcrm_two_stage_decision`, `simulate_bcrm_bivariate`)**:
+  Runs Phase 1 (MTD targeting) until either `n[MTD] >= max_subj_at_mtd` with
+  `N >= min_size_phase1` or `N > max_size_phase1`, then enters Phase 2 seeking
+  the MED among doses $\le \text{MTD}$ with estimated efficacy $\ge \text{target\_eff}$.
+  When no dose $\le \text{MTD}$ meets `target_eff`, allocation remains at `MTD`
+  (Phase 1*) up to `max_subj_at_mtd2`; otherwise it allocates `MED` up to
+  `max_subj_at_med`.
+- **Post-trial four-parameter logistic (`fit_bcrm_4pl`, `bcrm_4pl_probabilities`)**:
+  Fits the Hill/Emax curve on physical dose strengths $d$,
+  $$p(d; \alpha, \beta, U, L) = L + (U - L)\frac{d^\alpha}{d^\alpha + \beta^\alpha},$$
+  over $0 \le \alpha \le 20$, $\beta > 0$, $0.001 \le L < U \le 0.999$ via
+  Nelder–Mead Simplex MLE for `(Alpha, Beta, Upper, Lower)` and
+  Metropolis–Hastings over the native uniform prior ($\alpha \sim U[0, 20]$,
+  $\beta \sim U[0.5 d_{\min}, 1.5 d_{\max}]$, $(L, U)$ uniform on
+  $0.001 \le L < U \le 0.999$) for equal-tailed credible intervals and the
+  posterior mean curve `(Curve, CurveL, CurveU)`.
+
+```python
+from mdanderson_stats.bcrm_bivariate import (
+    BCRMBivariateCurve,
+    BCRMBivariateDesign,
+    fit_bcrm_4pl,
+    simulate_bcrm_bivariate_trial,
+)
+
+curve = BCRMBivariateCurve.create(
+    [0.06, 0.10, 0.20, 0.30, 0.50, 0.70],
+    [0.10, 0.20, 0.40, 0.60, 0.80, 0.95],
+    alpha=3.0,
+    doses=[100, 210, 330, 460, 600, 750],
+)
+design = BCRMBivariateDesign(curve=curve, enable_second=True, fit_4pl=True)
+trial = simulate_bcrm_bivariate_trial(
+    design,
+    true_tox=[0.06, 0.10, 0.20, 0.30, 0.50, 0.70],
+    true_eff=[0.10, 0.20, 0.40, 0.60, 0.80, 0.95],
+    seed=42,
+)
+assert trial.four_pl is not None
+```
+
 ## Coverage and evidence
 
-The original 1.1.3 archive was retrieved and inspected without running its
-installer. It contains a compiled model engine, Java GUI classes, configuration
-and guides. No model source was recovered. Output fields for `Psi` confirm an
-association parameter in the two-outcome implementation. Furthermore, the
-guide says two-outcome mode averages the toxicity and efficacy transformed dose
-vectors. Two separately fitted scalar models therefore do not reproduce the
-documented bivariate program.
-
-The guide defines high-level two-stage control: stage 1 seeks the MTD and may
-end after the configured minimum enrollment when either the trial maximum is
-reached or the current MTD enrollment limit is met; stage 2 seeks the MED and
-has corresponding maximum-enrollment and MED-enrollment stopping rules. If the
-MED is above the MTD, allocation stays at the MTD and uses its configured
-enrollment limit. The exact native posterior estimate used to identify MTD and
-MED, and the full per-patient transition controller, are not specified here.
-
-The guide also defines the futility controls and says futility stopping is
-independent of sample-size stopping. It explicitly specifies the zero-gap rule:
-after both extreme doses reach the required enrollment, stop unless the trial
-is "90% confident" that maximum-dose effect exceeds minimum-dose effect. The
-guide does not specify equality handling at that confidence threshold. The
-configuration permits a positive `min-diff`, but the guide does not say whether
-the same 90% confidence cutoff applies to that positive-gap comparison. The
-futility rule is therefore not exposed as a general native decision function.
-
-The post-trial four-parameter logistic is described only as a summary fit; it
-does not affect trial allocation or stopping. It is fit to one outcome, using
-toxicity when both outcomes are modeled, with a user-selected confidence level
-(default 95%). The guide and cached configuration do not specify the four-
-parameter curve equation, likelihood/objective, optimizer, or interval method,
-so the estimator remains unsupported. The joint toxicity/efficacy likelihood,
-association prior and mapping of the native `Psi` field are also unresolved.
-No native random-seed or numerical-output parity is claimed.
+All native single-outcome, bivariate, two-stage, extreme-dose allocation,
+futility, and post-trial 4PL workflows of `bCRMmodel.exe` v0.1.4 are
+implemented and cross-checked against live Wine runs in
+`tests/fixtures/bcrm-native-reference.json` and `tests/test_bcrm_bivariate.py`.
+Python uses deterministic adaptive quadrature for the one-dimensional `Beta1`
+and `Beta2` posteriors rather than native MCMC, so posterior summaries match
+`bCRMmodel.exe` within Monte Carlo error without claiming RNG-stream parity.
 
 Independent [base-R reference calculations](../tools/reference_bcrm.R) integrate
 the same scalar posterior for the official Goodman skeleton, bounded

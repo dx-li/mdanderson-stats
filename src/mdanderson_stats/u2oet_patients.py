@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -11,6 +12,86 @@ from ._validation import FloatArray
 from .u2oet import _real
 from .u2oet_decision import U2OETPosterior, _integer, u2oet_allocation
 from .u2oet_scenario import _rows
+
+
+@dataclass(frozen=True)
+class U2OETCohortState:
+    """Verified native U2OET v1.8 split-cohort state from patient-history replay.
+
+    Reproduces ``CTBOO_Selector::InitializeFromCurrentTreatments`` for
+    ``(CohortSize_First, CohortSize_NewDose, CohortSize_OldDose)``.
+    """
+
+    cohort_size: int
+    in_open_cohort: bool
+    cohort_position: int
+    stage: Literal["first", "new_dose", "old_dose"]
+    trailing_run: int
+
+
+def u2oet_native_cohort_state(
+    patients: "U2OETPatients",
+    *,
+    cohort_sizes: tuple[int, int, int],
+) -> U2OETCohortState:
+    """Replay patient history under native ``(First, NewDose, OldDose)`` cohort rules.
+
+    Tracks the 1-based first enrollment index at every tried dose pair and the
+    trailing consecutive run at the latest dose pair, matching ``U2OET.exe`` v1.8.
+    When ``CohortSize_First == CohortSize_NewDose == CohortSize_OldDose == c``,
+    this reduces identically to ``trailing_treatments % c``.
+    """
+    if not isinstance(patients, U2OETPatients):
+        raise ValueError("patients must be a U2OETPatients object")
+    if len(cohort_sizes) != 3:
+        raise ValueError("cohort_sizes must be a (first, new_dose, old_dose) 3-tuple")
+    c_first = _integer(cohort_sizes[0], "cohort_sizes[0]", 1, 2500)
+    c_new = _integer(cohort_sizes[1], "cohort_sizes[1]", 1, 2500)
+    c_old = _integer(cohort_sizes[2], "cohort_sizes[2]", 1, 2500)
+    n_rows = patients.records.shape[0]
+    if n_rows == 0:
+        return U2OETCohortState(
+            cohort_size=c_first,
+            in_open_cohort=False,
+            cohort_position=0,
+            stage="first",
+            trailing_run=0,
+        )
+    first_seen: dict[tuple[int, int], int] = {}
+    trailing = 0
+    last: tuple[int, int] | None = None
+    is_first = True
+    is_new = False
+    for n_total, row in enumerate(patients.records.astype(np.int64), start=1):
+        pair = (int(row[1]) - 1, int(row[2]) - 1)
+        if pair not in first_seen:
+            first_seen[pair] = n_total
+            if n_total <= c_first:
+                is_first, is_new = True, False
+            else:
+                is_first, is_new = False, True
+        else:
+            if n_total <= c_first:
+                is_first, is_new = True, False
+            elif n_total < first_seen[pair] + c_new:
+                is_first, is_new = False, True
+            else:
+                is_first, is_new = False, False
+        trailing = trailing + 1 if pair == last else 1
+        last = pair
+    active = c_first if is_first else (c_new if is_new else c_old)
+    stage: Literal["first", "new_dose", "old_dose"] = (
+        "first" if is_first else ("new_dose" if is_new else "old_dose")
+    )
+    in_open = active > 1 and (trailing < active or trailing % active != 0)
+    occupied = (trailing % active) if in_open else 0
+    return U2OETCohortState(
+        cohort_size=active,
+        in_open_cohort=in_open,
+        cohort_position=occupied,
+        stage=stage,
+        trailing_run=trailing,
+    )
 
 
 @dataclass(frozen=True)
@@ -100,6 +181,7 @@ def u2oet_next_patient(
     patients: U2OETPatients,
     *,
     cohort_size: int = 3,
+    cohort_sizes: tuple[int, int, int] | None = None,
     max_patients: int = 60,
     surplus: int | None = None,
     top: int | None = 2,
@@ -108,7 +190,10 @@ def u2oet_next_patient(
 ) -> U2OETPatientDecision:
     """Guide section 3: continue an acceptable open cohort, otherwise allocate anew.
 
-    A trailing run modulo cohort_size determines whether a cohort is open.
+    When ``cohort_sizes`` is omitted, a trailing run modulo ``cohort_size``
+    determines whether a cohort is open. When ``cohort_sizes`` is supplied as
+    ``(CohortSize_First, CohortSize_NewDose, CohortSize_OldDose)``, the exact
+    verified ``U2OET.exe`` v1.8 split-cohort state replay is used.
     Enrollment caps stop new assignments but do not choose a final recommendation.
     The caller must recompute the posterior using the latest patient snapshot.
     """
@@ -121,7 +206,13 @@ def u2oet_next_patient(
     weights = np.zeros(patients.treated.shape)
     if patients.records.shape[0] >= maximum:
         return U2OETPatientDecision(_freeze(weights), False, 0, False, "enrollment limit reached")
-    occupied = patients.trailing_treatments % size
+    if cohort_sizes is None:
+        occupied = patients.trailing_treatments % size
+        active_size = size
+    else:
+        state = u2oet_native_cohort_state(patients, cohort_sizes=cohort_sizes)
+        occupied = state.cohort_position if state.in_open_cohort else 0
+        active_size = state.cohort_size
     last = patients.last_dose
     if occupied and last is not None and posterior.acceptable[last]:
         weights[last] = 1
@@ -131,7 +222,7 @@ def u2oet_next_patient(
     allocation = u2oet_allocation(
         posterior,
         patients.treated,
-        surplus=size if surplus is None else surplus,
+        surplus=active_size if surplus is None else surplus,
         top=top,
         initial=initial,
         greedy=greedy,

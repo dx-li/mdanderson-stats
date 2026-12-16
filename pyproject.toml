@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mdanderson-stats"
-version = "0.1.0"
+version = "0.2.0"
 description = "Python implementations of methods in the MD Anderson biostatistics software catalog"
 readme = "README.md"
 license = { text = "Mixed license; see LICENSE.md and THIRD_PARTY_NOTICES.md. Original contributions: MIT. Adapted material retains upstream terms, including commercial-use restrictions." }

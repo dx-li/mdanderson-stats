@@ -1,8 +1,13 @@
 import numpy as np
 import pytest
 
+from mdanderson_stats.boin import BOINDesign
 from mdanderson_stats.iboin import IBOINDesign
-from mdanderson_stats.iboin_final import select_iboin_mtd, select_iboin_trial_mtd
+from mdanderson_stats.iboin_final import (
+    select_iboin_mtd,
+    select_iboin_mtd_native,
+    select_iboin_trial_mtd,
+)
 from mdanderson_stats.iboin_simulation import simulate_iboin, simulate_iboin_trial
 from mdanderson_stats.iboin_trial import replay_iboin_trial
 
@@ -232,3 +237,153 @@ def test_single_repetition_mean_mcse_is_undefined():
     assert np.isnan(result.mean_dlt_mcse).all()
     assert np.isnan(result.mean_grade2_mcse).all()
     assert np.isnan(result.total_patients_mcse)
+
+
+def test_native_select_mtd_probe_1a_on_and_off_and_1b_beta_posterior():
+    # Probe 1a / 1a-OFF: Beta(p0*n0 + 0.05 + y, (1-p0)*n0 + 0.05 + n - y) with prior ON,
+    # and Beta(0.05 + y, 0.05 + n - y) with prior OFF (matching ordinary BOIN select_mtd).
+    design = IBOINDesign([0.06, 0.14, 0.25, 0.38, 0.50], [2, 2, 2, 2, 2], target=0.25)
+    n = [3, 3, 6, 3, 0]
+    y = [0, 0, 1, 2, 0]
+
+    # Probe 1a: prior ON via native preset and default select_iboin_mtd.
+    on = select_iboin_mtd_native(design, n, y, incorporate_prior=True)
+    default_on = select_iboin_mtd(design, n, y)
+    np.testing.assert_allclose(on.isotonic_rate, default_on.isotonic_rate, equal_nan=True)
+    np.testing.assert_allclose(on.isotonic_interval, default_on.isotonic_interval, equal_nan=True)
+    assert on.selected_dose == default_on.selected_dose == 3
+    q = np.array([0.06, 0.14, 0.25, 0.38])
+    ess = np.array([2.0, 2.0, 2.0, 2.0])
+    a = q * ess + 0.05 + np.array([0, 0, 1, 2])
+    b = (1 - q) * ess + 0.05 + np.array([3, 3, 5, 1])
+    np.testing.assert_allclose(on.raw_rate[:4], a / (a + b))
+    np.testing.assert_allclose(on.isotonic_weights[:4], (a + b) ** 2 * (a + b + 1.0) / (a * b))
+    assert np.isnan(on.isotonic_rate[4]) and np.isnan(on.isotonic_interval[4]).all()
+
+    # Probe 1a-OFF: prior OFF matches ordinary BOINDesign.select_mtd on estimates, CIs, and MTD.
+    off = select_iboin_mtd_native(design, n, y, incorporate_prior=False)
+    boin = BOINDesign(target=0.25).select_mtd(n, y)
+    np.testing.assert_allclose(off.isotonic_rate, boin.isotonic_mean, equal_nan=True)
+    np.testing.assert_allclose(off.isotonic_interval, boin.isotonic_interval, equal_nan=True)
+    assert off.selected_dose == boin.dose == 3
+
+    # Probe 1b: monotone counts with unequal ESS confirm Beta(0.05, 0.05) + prior borrowing.
+    design_1b = IBOINDesign([0.10, 0.30, 0.50], [2, 6, 2], target=0.30)
+    res_1b = select_iboin_mtd_native(design_1b, [3, 6, 3], [0, 2, 2], incorporate_prior=True)
+    a_1b = np.array([0.2 + 0.05, 1.8 + 2.05, 1.0 + 2.05])
+    b_1b = np.array([1.8 + 3.05, 4.2 + 4.05, 1.0 + 1.05])
+    np.testing.assert_allclose(res_1b.isotonic_rate, a_1b / (a_1b + b_1b))
+    assert res_1b.selected_dose == 2
+
+
+def test_native_select_mtd_probe_1c_inverse_variance_pava():
+    # Live V1.6.3.0 Probe 1c uniquely distinguishes inverse-posterior-variance PAVA weights:
+    # phi=0.3, skel=[0.1, 0.3, 0.5], ESS=[1, 10, 1], n=[3, 3, 3]
+    # y=[2, 0, 3] -> est [0.29, 0.29, 0.87], MTD=2
+    # y=[3, 0, 3] -> est [0.38, 0.38, 0.87], no MTD
+    design = IBOINDesign([0.1, 0.3, 0.5], [1, 10, 1], target=0.3)
+
+    res_203 = select_iboin_mtd_native(design, [3, 3, 3], [2, 0, 3])
+    np.testing.assert_allclose(np.round(res_203.isotonic_rate, 2), [0.29, 0.29, 0.87])
+    assert res_203.selected_dose == 2
+
+    res_303 = select_iboin_mtd_native(design, [3, 3, 3], [3, 0, 3])
+    np.testing.assert_allclose(np.round(res_303.isotonic_rate, 2), [0.38, 0.38, 0.87])
+    assert res_303.selected_dose is None
+    assert res_303.safety_stopped
+
+
+def test_native_select_mtd_ties_2a_through_2f():
+    # Standard BOIN 1e-10 * j perturbation tie rules:
+    # 2a: equal estimates < phi -> highest tied dose
+    d30 = IBOINDesign([0.1, 0.3, 0.5], [0, 0, 0], target=0.3)
+    res_2a = select_iboin_mtd_native(d30, [3, 3, 3], [0, 0, 0], incorporate_prior=False)
+    assert res_2a.selected_dose == 3
+
+    # 2b: equal estimates > phi -> lowest tied dose
+    d25 = IBOINDesign([0.1, 0.25, 0.4], [0, 0, 0], target=0.25)
+    res_2b = select_iboin_mtd_native(
+        d25, [6, 6, 0], [2, 2, 0], incorporate_prior=False, bound_mtd=False
+    )
+    assert res_2b.selected_dose == 1
+
+    # 2c: equal estimates == phi -> lowest tied dose
+    d50 = IBOINDesign([0.2, 0.5, 0.8], [0, 0, 0], target=0.5)
+    res_2c = select_iboin_mtd_native(d50, [4, 4, 0], [2, 2, 0], incorporate_prior=False)
+    np.testing.assert_allclose(res_2c.isotonic_rate[:2], [0.5, 0.5])
+    assert res_2c.selected_dose == 1
+
+    # 2d: symmetric tie around phi -> lower (safer) dose
+    res_2d = select_iboin_mtd_native(d50, [10, 10, 0], [4, 6, 0], incorporate_prior=False)
+    np.testing.assert_allclose(
+        abs(res_2d.isotonic_rate[0] - 0.5), abs(res_2d.isotonic_rate[1] - 0.5)
+    )
+    assert res_2d.selected_dose == 1
+
+    # 2e: pooled tie below phi -> highest tied dose in pool
+    res_2e = select_iboin_mtd_native(d30, [3, 3, 3], [1, 0, 3], incorporate_prior=False)
+    assert res_2e.isotonic_rate[0] == pytest.approx(res_2e.isotonic_rate[1])
+    assert res_2e.isotonic_rate[0] < 0.3
+    assert res_2e.selected_dose == 2
+
+    # 2f: two equal doses below phi tied in distance with one dose above phi -> highest below phi
+    res_2f = select_iboin_mtd_native(d50, [10, 10, 10], [4, 4, 6], incorporate_prior=False)
+    np.testing.assert_allclose(
+        abs(res_2f.isotonic_rate[0] - 0.5), abs(res_2f.isotonic_rate[2] - 0.5)
+    )
+    assert res_2f.selected_dose == 2
+
+
+def test_native_select_mtd_robust_prior_invariance_and_bound_mtd():
+    # Live V1.6.3.0: robust_prior does NOT alter Select MTD estimates, CIs, or selected dose.
+    plain = IBOINDesign([0.06, 0.14, 0.25, 0.38, 0.50], [2, 2, 2, 2, 2], target=0.25)
+    robust = IBOINDesign(
+        [0.06, 0.14, 0.25, 0.38, 0.50], [2, 2, 2, 2, 2], target=0.25, robust_prior=True
+    )
+    assert robust.effective_prior_ess.tolist() == [2, 2, 2, 0, 0]
+    n = [3, 3, 3, 6, 3]
+    y = [0, 0, 1, 1, 2]
+    r_plain = select_iboin_mtd_native(plain, n, y)
+    r_robust = select_iboin_mtd_native(robust, n, y)
+    np.testing.assert_allclose(r_plain.raw_rate, r_robust.raw_rate)
+    np.testing.assert_allclose(r_plain.isotonic_rate, r_robust.isotonic_rate)
+    np.testing.assert_allclose(r_plain.isotonic_interval, r_robust.isotonic_interval)
+    assert r_plain.selected_dose == r_robust.selected_dose
+
+    # boundMTD ON vs OFF:
+    # At phi=0.25 (lambda_d=0.2984), n=[6, 6, 6], y=[2, 2, 3] with prior OFF:
+    # p_hat = [0.336, 0.336, 0.500] > 0.2984, and no dose is safety-eliminated.
+    d_bound = IBOINDesign([0.1, 0.25, 0.4], [0, 0, 0], target=0.25)
+    unbounded = select_iboin_mtd_native(
+        d_bound, [6, 6, 6], [2, 2, 3], incorporate_prior=False, bound_mtd=False
+    )
+    bounded = select_iboin_mtd_native(
+        d_bound, [6, 6, 6], [2, 2, 3], incorporate_prior=False, bound_mtd=True
+    )
+    assert not unbounded.eliminated.any()
+    assert unbounded.selected_dose == 1
+    assert bounded.selected_dose is None
+    assert bounded.reason == "no_boundary_eligible"
+
+    # Partial boundMTD filtering: dose 2 exceeds lambda_d while dose 1 is <= lambda_d.
+    partial_unbounded = select_iboin_mtd_native(
+        d_bound, [6, 6, 0], [1, 2, 0], incorporate_prior=False, bound_mtd=False
+    )
+    partial_bounded = select_iboin_mtd_native(
+        d_bound, [6, 6, 0], [1, 2, 0], incorporate_prior=False, bound_mtd=True
+    )
+    # 1.05/6.1 = 0.1721 (dist 0.0779) vs 2.05/6.1 = 0.3361 (dist 0.0861) -> dose 1 either way;
+    # test n=[9, 6, 0], y=[1, 2, 0]: 1.05/9.1 = 0.1154 (dist 0.1346) vs 0.3361 (dist 0.0861)
+    assert (
+        select_iboin_mtd_native(
+            d_bound, [9, 6, 0], [1, 2, 0], incorporate_prior=False, bound_mtd=False
+        ).selected_dose
+        == 2
+    )
+    assert (
+        select_iboin_mtd_native(
+            d_bound, [9, 6, 0], [1, 2, 0], incorporate_prior=False, bound_mtd=True
+        ).selected_dose
+        == 1
+    )
+    assert partial_unbounded.selected_dose == 1 and partial_bounded.selected_dose == 1

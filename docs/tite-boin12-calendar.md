@@ -90,9 +90,11 @@ records the 18 patients in Table 2 of the
 [TITE-BOIN12 paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC9199061/).
 Its [audit](../research/tite-boin12-paper-calendar-audit.md) distinguishes the
 source observations from scheduling assumptions and unobserved potential outcomes.
-It also records an unresolved day-315 dose-assignment discrepancy: the declared
-AL rule de-escalates, while the paper illustration stays at dose 3. The example
-therefore validates observation chronology, not full adaptive-trial parity.
+Live probing of MD Anderson TITE-BOIN12 V1.4.3.0 (PID 1062, December 16, 2026)
+confirmed that the live app agrees with Python AL on Day 315 (recommending
+de-escalation to dose 2 rather than staying at dose 3 as printed in Table 2),
+resolving that discrepancy as a printed-table illustration mismatch. The example
+still validates observation chronology rather than unobserved counterfactual cells.
 
 This entry point replays supplied potential outcomes. It does not yet generate
 correlated toxicity/efficacy scenarios or aggregate operating characteristics

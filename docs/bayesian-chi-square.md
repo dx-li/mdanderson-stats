@@ -233,29 +233,72 @@ order-statistic upper bounds, and (3) posterior parameter summaries in the
 guide's Section 4 parameterizations—and exports via `save_json`,
 `load_bcstte_report`, `to_html`, and `save_html`.
 
-## Remaining coverage and source issues
+## Native BCSTTE workflow (recovered from `BCSTTE.exe`)
 
-**Catalog status is partial.** The source-defined randomized discrete/rounded
-CDF diagnostic is available from caller-supplied posterior CDF mass bounds;
-the rounded-time fitter now supplies interval-likelihood posteriors for all
-seven guide families under explicit proper Gaussian parameter priors, and
-`bcstte_report` provides sorted multi-family complete/rounded comparison
-reports with explicit priors. The native censored-data diagnostic, native
-fitting/priors and fallback priors, and native Rychlik rank/trim conventions
-remain pending.
-The generic interface can consume verified posterior CDF draws from other models,
-but it does not itself fit those models or impute censored observations.
-BIC and DIC were previously listed as missing native features, but the cached
-guide does not establish them as program outputs; they are not counted as
-unimplemented advertised methods.
+Native execution and binary verification of MD Anderson's `BCSTTE.exe` v1.0
+(extracted from the official `BCSTTE_V1.0.exe` WinZip self-extractor) resolved
+all previously undocumented native conventions:
 
-The guide's `--censor` example conflicts with its option definition. Its log-logistic
-variance omits subtraction of the squared mean, and its log-odds-rate survival
-expression lacks the factor of c needed for the stated Weibull limit and moments.
-The log-logistic fitter uses the guide's consistent density and survival formulas,
-not its erroneous variance expression. The log-odds-rate workflow uses the
-independent Shen–Thall primary definition, which supplies the missing factor
-of c and agrees with the stated limiting families. Its variance also requires
-shape greater than twice c, a stronger condition than the guide's stated
-finite-mean condition. See the [source audit](../research/log-odds-rate-source-audit.md).
-No complete BCSTTE or native censoring-method parity is claimed.
+- **Right-censored diagnostic (`bayesian_chi_square_censored_cdf`)**: For each
+  posterior draw $\theta^{(j)}$ and right-censored observation $t_i$, native
+  BCSTTE randomizes the probability integral transform uniformly over the
+  remaining survival mass, $U_{j,i} = F(t_i \mid \theta^{(j)}) + (1 - F(t_i \mid \theta^{(j)})) V_{j,i}$
+  with $V_{j,i} \sim \text{Uniform}(0, 1)$. All $n$ observations (events and
+  randomized censors) are counted into $K$ equal-probability lower-inclusive
+  bins (`bin = K - 1 if u >= 1 else floor(K * u)`). Under `--discrete`,
+  uncensored events randomize over $(F(\max(0, t_i - 0.5)), F(t_i + 0.5))$
+  while right-censored observations still use $(F(t_i), 1)$.
+- **Laplace posterior and `Beta(5, 5)` fallback (`bcstte_native.run_bcstte_native`)**:
+  `BCSTTE.exe` fits all seven families by continuous right-censored MLE in the
+  guide's Section 4 parameterizations (confirmed to use the Shen–Thall
+  survival function $S(t) = (1 + c(t/\lambda)^\phi)^{-1/c}$ for `LogOddsRate`)
+  and draws $\theta^{(j)} \sim \mathcal{N}(\hat{\theta}, I(\hat{\theta})^{-1})$
+  truncated to each family's valid parameter domain. When the observed Fisher
+  information $I(\hat{\theta})$ is not positive definite (flagged with `*` in
+  Table 2), it falls back to independent `Beta(5, 5)` perturbations
+  $\theta_d^{(j)} = \hat{\theta}_d (0.9 + 0.2 B_d)$ (`bcstte_fallback_draws`).
+- **Fixed-quantile Rychlik bound (`bcstte_rychlik_bound`)**: Rather than
+  searching over ranks with an `upper_trim` cutoff, native `BCSTTE.exe`
+  evaluates Rychlik's inequality at the fixed 95th percentile (`0.80` and `0.90`
+  are also computed internally). Native binary indexing uses zero-based
+  `k = floor(J * q + 0.5)` (`sorted[k]`) with denominator `J - k + 1`; Python
+  exposes exact 1-based indexing by default (`native_indexing=False`) and exact
+  binary parity via `native_indexing=True`.
+- **BIC and DIC**: Native Table 2 emits `BIC = -2 * log L(mle) + p * log(n)`
+  (with total sample size $n$), `DIC`, and `DIC # parameters`. In `BCSTTE.exe`,
+  the 5,000-step independent-proposal MH chain for DIC omits the Gaussian
+  proposal ratio, yielding effective parameter count $p_D \approx p / 2$.
+  `run_bcstte_native` computes standard Spiegelhalter DIC by default
+  (`dic_method="spiegelhalter"`) and provides `dic_method="native_independent_mh"`
+  for exact native comparison.
+
+```python
+from mdanderson_stats.bcstte_native import run_bcstte_native
+
+report = run_bcstte_native(
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    event=[True, True, False, True, False, True],
+    bins=3,
+    numreps=500,
+    seed=12345,
+)
+assert len(report.families) == 7
+assert [f.mean_x2 for f in report.families] == sorted(f.mean_x2 for f in report.families)
+```
+
+## Coverage summary and source notes
+
+**All advertised BCSTTE capabilities are now implemented and verified against
+native `BCSTTE.exe` outputs** (`tests/fixtures/bcstte-native-reference.json`):
+exact-prior complete and rounded multi-family reports (`bcstte_report`),
+the generic continuous, discrete/rounded, and right-censored Johnson
+diagnostics (`bayesian_chi_square`), fixed-quantile and searched Rychlik bounds,
+and the native seven-family right-censored Laplace/fallback/BIC/DIC workflow
+(`bcstte_native`).
+
+Note on guide discrepancies confirmed against `BCSTTE.exe`: the guide's
+`--censor` prose example conflicts with its option definition (`--censor` means
+`0` = uncensored, `1` = censored in `BCSTTE.exe`), its log-logistic variance
+omits subtraction of the squared mean, and its log-odds-rate survival typo
+omits the factor of $c$ that `BCSTTE.exe` itself implements (matching the
+Shen–Thall survival function to 6 significant digits on `sample2.txt`).

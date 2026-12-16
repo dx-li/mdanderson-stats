@@ -156,6 +156,7 @@ def _capture_design(requested: BOINCombDesign) -> BOINCombDesign:
         extra_safe=requested.extra_safe,
         safety_offset=requested.safety_offset,
         early_stop_patients=requested.early_stop_patients,
+        three_plus_three_run_in=requested.three_plus_three_run_in,
     )
     tolerance = 64 * np.finfo(float).eps
     for name in ("escalation_boundary", "deescalation_boundary"):
@@ -302,6 +303,7 @@ class BOINCombScenarioSummary:
     waterfall_no_selection_mcse: tuple[float, ...] | None = None
     mean_total_patients: float | None = None
     mean_total_toxicities: float | None = None
+    mean_titration_moderate_toxicities: tuple[tuple[float, ...], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +320,8 @@ class BOINCombReport:
     trials: int
     start_dose: tuple[int, int] | int
     titration: bool
+    titration_cap: int | None
+    moderate_toxicity: tuple[tuple[float, ...], ...] | None
     waterfall_early_stop_patients: int | None
     bound_mtd: bool
     seed: int
@@ -368,6 +372,10 @@ class BOINCombReport:
                 entry["selection_mcse"] = [list(row) for row in sc.selection_mcse]
                 entry["no_selection_probability"] = sc.no_selection_probability
                 entry["no_selection_mcse"] = sc.no_selection_mcse
+                if sc.mean_titration_moderate_toxicities is not None:
+                    entry["mean_titration_moderate_toxicities"] = [
+                        list(row) for row in sc.mean_titration_moderate_toxicities
+                    ]
             else:
                 assert (
                     sc.waterfall_selection_probability is not None
@@ -464,6 +472,7 @@ class BOINCombReport:
             ),
             ("Elimination cutoff (Beta(1,1))", fmt(d.elimination_probability)),
             ("Extra-safe lowest-dose rule / offset", f"{d.extra_safe} / {fmt(d.safety_offset)}"),
+            ("3+3 design run-in (target=0.25)", str(d.three_plus_three_run_in)),
             ("Design early-stop patients", fmt(d.early_stop_patients)),
             ("Cohort size", str(self.cohort_size)),
             (
@@ -473,17 +482,16 @@ class BOINCombReport:
                 else ", ".join(str(b) for b in (self.cohort_budgets or ())),
             ),
             ("Starting dose", str(self.start_dose)),
-            ("CRAN accelerated titration", str(self.titration)),
+            ("Accelerated titration", str(self.titration)),
+            ("Titration escalation cap", fmt(self.titration_cap)),
+            ("Bound selected MTD", str(self.bound_mtd)),
             ("Trials per scenario", str(self.trials)),
             ("Root seed", str(self.seed)),
             ("RNG convention", self.rng_convention),
         ]
         if self.mode == "waterfall":
-            settings.extend(
-                [
-                    ("Waterfall early-stop patients", fmt(self.waterfall_early_stop_patients)),
-                    ("Bound selected MTD", str(self.bound_mtd)),
-                ]
+            settings.append(
+                ("Waterfall early-stop patients", fmt(self.waterfall_early_stop_patients))
             )
         settings_rows = "".join(
             f"<tr><th>{escape(label)}</th><td>{escape(val)}</td></tr>" for label, val in settings
@@ -595,9 +603,10 @@ class BOINCombReport:
             "section{border-top:2px solid #ddd;margin-top:2em}</style></head><body>"
             f"<h1>{escape(self.title)}</h1>"
             "<p>Captured-input Python protocol and operating-characteristic report for BOIN "
-            "drug-combination designs. App-specific titration caps, moderate-toxicity titration "
-            "stopping, the app 3+3 run-in, and native Shiny document/RNG parity remain "
-            "separate and unverified.</p>"
+            "drug-combination designs (including V2.6.4.0 accelerated titration caps, "
+            "moderate-toxicity titration stopping, 3+3 run-in at target 0.25, and bounded MTD "
+            "selection for single-MTD mode). Native Shiny document/RNG parity and waterfall "
+            "titration caps/moderate-toxicity stopping remain separate.</p>"
             f"<table><caption>Design and simulation settings</caption><tbody>{settings_rows}"
             f"</tbody></table>{desirability_html}{''.join(scenario_sections)}"
             "</body></html>\n"
@@ -627,6 +636,8 @@ def boin_combination_report(
     trials: int = 1000,
     start_dose: Sequence[int] | int | None = None,
     titration: bool = False,
+    titration_cap: int | None = None,
+    moderate_toxicity: ArrayLike | None = None,
     waterfall_early_stop_patients: int = 12,
     bound_mtd: bool = False,
     desirability_sample_sizes: ArrayLike | None = (0, 3, 6, 9),
@@ -658,6 +669,10 @@ def boin_combination_report(
     if not isinstance(titration, (bool, np.bool_)):
         raise ValueError("titration must be boolean")
     use_titration = bool(titration)
+    if snapshot.three_plus_three_run_in and use_titration:
+        raise ValueError("titration and three_plus_three_run_in cannot both be enabled")
+    if not use_titration and (titration_cap is not None or moderate_toxicity is not None):
+        raise ValueError("titration options require titration=True")
     if not isinstance(bound_mtd, (bool, np.bool_)):
         raise ValueError("bound_mtd must be boolean")
     bound = bool(bound_mtd)
@@ -666,11 +681,23 @@ def boin_combination_report(
     resolved_budgets: tuple[int, ...] | None
     resolved_start: tuple[int, int] | int
     resolved_wf_early: int | None
+    resolved_cap: int | None = None
+    resolved_moderate: tuple[tuple[float, ...], ...] | None = None
+    if titration_cap is not None:
+        resolved_cap = _integer(titration_cap, "titration_cap", 1, 1000)
+    if moderate_toxicity is not None:
+        resolved_moderate = _truth_matrix(moderate_toxicity)
+        if len(resolved_moderate) != rows or len(resolved_moderate[0]) != cols:
+            raise ValueError("moderate_toxicity must match scenario dose-matrix shape")
+        mod_arr = np.asarray(resolved_moderate, dtype=np.float64)
+        for sc in captured:
+            if np.any(mod_arr + np.asarray(sc._grid, dtype=np.float64) > 1.0):
+                raise ValueError(
+                    "moderate_toxicity must be mutually exclusive with DLT in every scenario"
+                )
     if mode == "single":
         if cohort_budgets is not None:
             raise ValueError("cohort_budgets is only used when mode='waterfall'")
-        if bound:
-            raise ValueError("bound_mtd is only used when mode='waterfall'")
         resolved_cohorts = _integer(cohorts, "cohorts", 1, 500)
         resolved_budgets = None
         resolved_wf_early = None
@@ -686,8 +713,9 @@ def boin_combination_report(
             )
         else:
             raise ValueError("start_dose for single mode must be a (row, col) pair")
+        max_esc = rows - resolved_start[0] + cols - resolved_start[1]
         extra = (
-            (rows - resolved_start[0] + cols - resolved_start[1])
+            (min(resolved_cap, max_esc) if resolved_cap is not None else max_esc)
             if (use_titration and size > 1)
             else 0
         )
@@ -695,6 +723,10 @@ def boin_combination_report(
         if planned_patients > 1000:
             raise ValueError("planned enrollment plus titration must not exceed 1000 patients")
     else:
+        if resolved_cap is not None or resolved_moderate is not None:
+            raise ValueError(
+                "titration_cap and moderate_toxicity are currently only supported for mode='single'"
+            )
         if cohort_budgets is None:
             raise ValueError("cohort_budgets is required when mode='waterfall'")
         budgets_tuple, maximum = _budgets(cohort_budgets, rows, size)
@@ -740,6 +772,7 @@ def boin_combination_report(
             "extra_safe": snapshot.extra_safe,
             "safety_offset": snapshot.safety_offset,
             "early_stop_patients": snapshot.early_stop_patients,
+            "three_plus_three_run_in": snapshot.three_plus_three_run_in,
         },
         "cohorts": resolved_cohorts,
         "cohort_budgets": None if resolved_budgets is None else list(resolved_budgets),
@@ -747,6 +780,10 @@ def boin_combination_report(
         "trials": repetitions,
         "start_dose": list(resolved_start) if isinstance(resolved_start, tuple) else resolved_start,
         "titration": use_titration,
+        "titration_cap": resolved_cap,
+        "moderate_toxicity": (
+            None if resolved_moderate is None else [list(row) for row in resolved_moderate]
+        ),
         "waterfall_early_stop_patients": resolved_wf_early,
         "bound_mtd": bound,
         "desirability_sample_sizes": (
@@ -775,10 +812,25 @@ def boin_combination_report(
                 trials=repetitions,
                 start_dose=resolved_start,
                 titration=use_titration,
+                titration_cap=resolved_cap,
+                moderate_toxicity=(
+                    None
+                    if resolved_moderate is None
+                    else np.asarray(resolved_moderate, dtype=np.float64)
+                ),
+                bound_mtd=bound,
                 rng=sc_seed,
             )
             stop_counts = Counter(sim.stop_reason)
             titration_counts = Counter(sim.titration_end_reason)
+            mean_mod = (
+                tuple(
+                    tuple(float(x) for x in row)
+                    for row in sim.titration_moderate_toxicities.mean(axis=0)
+                )
+                if resolved_moderate is not None
+                else None
+            )
             summaries.append(
                 BOINCombScenarioSummary(
                     label=scenario.label,
@@ -804,6 +856,7 @@ def boin_combination_report(
                     ),
                     no_selection_probability=float(sim.selection_probability[0, 0]),
                     no_selection_mcse=float(sim.selection_mcse[0, 0]),
+                    mean_titration_moderate_toxicities=mean_mod,
                 )
             )
             del sim
@@ -871,6 +924,8 @@ def boin_combination_report(
         trials=repetitions,
         start_dose=resolved_start,
         titration=use_titration,
+        titration_cap=resolved_cap,
+        moderate_toxicity=resolved_moderate,
         waterfall_early_stop_patients=resolved_wf_early,
         bound_mtd=bound,
         seed=seed_value,

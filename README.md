@@ -6,7 +6,7 @@ The scope includes all desktop and online entries. A catalog entry is not an
 implementation; `catalog.json` explicitly tracks pending work and validation.
 
 The [software coverage index](docs/software-status.md) lists all 138 entries:
-108 implemented, 26 partial, and 4 pending. Each method's guide explains its
+125 implemented, 9 partial, and 4 pending. Each method's guide explains its
 supported scope, validation and remaining limitations. Implemented means a
 usable, validated Python workflow for the recovered software specification;
 it does not mean identical native interfaces, file bytes or random streams.
@@ -116,9 +116,10 @@ source URLs and validation evidence are recorded separately.
 The public-domain [FLECS90 source translator](docs/flecs90.md) is now implemented
 in Python and checked against native C and compiled Fortran outputs.
 
-iBOIN now provides [saved simulation reports and exact-seed replay](docs/iboin-report.md).
-Its unresolved native final-selection conventions remain documented, and its
-catalog status remains partial.
+iBOIN now includes live-verified V1.6.3.0 `Select MTD` defaults
+([final selection and simulation](docs/iboin-final-simulation.md)) alongside
+[saved simulation reports and exact-seed replay](docs/iboin-report.md),
+completing its cataloged workflow.
 
 Multc Lean now completes its recovered [native-model study workflow](docs/multc-lean-model.md),
 including original saved inputs/defaults, exact scenarios, legacy timing, HTML reports,
@@ -859,9 +860,11 @@ Optional 3+3 modifications follow the app’s pending-outcome rules. A
 [Rolling Six comparison](docs/boin-time-comparison.md) supplies shared scenario
 inputs, numerical summaries and a Markdown report. The new
 [protocol report](docs/tite-boin-protocol-report.md) records effective settings,
-replayable scenario seeds, the decision sequence and saved HTML results.
-Native correct-MTD/regret evaluation conventions remain unresolved; the report
-preserves selection probabilities and mean per-dose allocations without inventing those labels.
+replayable scenario seeds, the decision sequence, optional `true_mtd`
+allocation/overdose summaries, and saved HTML results. The paper's unspecified
+continuous-accrual regret evaluation timing is explicitly excluded, so reports
+preserve selection probabilities and mean per-dose allocations without inventing
+those labels.
 
 
 ## Rolling Six
@@ -934,13 +937,19 @@ adds native timing and integer-day boundaries. [Saved scenario reports](docs/bay
 distinguish terminal stopping from later follow-up and include optional continuous
 boundaries.
 
-[PerfectMatch](docs/perfectmatch.md) adds quantile normalization and PDNN energy,
-signal and conditional gene-expression calculations, plus joint fitting of stacking
-energies, position weights, expression and background. A grouped log-intensity
-correlation summary compares observed and fitted probes within each probeset.
-The paper's array-wide mean-500 expression scaling uses stable log arithmetic
-and preserves probeset identifiers.
-Native CEL/file workflows, other QC outputs and displays remain pending.
+[PerfectMatch](docs/perfectmatch.md) adds quantile normalization,
+[five-quantile array profiles](docs/perfectmatch-quantile-profile.md), and PDNN
+energy, signal and conditional gene-expression calculations, plus joint fitting
+of stacking energies, position weights, expression and background. A grouped
+log-intensity correlation summary compares observed and fitted probes within
+each probeset, and the paper's array-wide mean-500 expression scaling uses
+stable log arithmetic while preserving probeset identifiers.
+`perfectmatch_files.py` completes the official PerfectMatch 2.1 workflow with
+parsers for 82-parameter `PDNN-energy-parameter_*.txt`, `*_probe_tab`,
+`Gene-info-*.txt`, and version-3 text `.CEL` files, `.pdn` QC tables (`err_T`,
+`corr`, `P_size`, `crossPM`, `avg_Affynity`), `PDNN.log` fitness, and §1.3 fold
+change. Binary `.CEL`/`.binCEL` formats and Windows GUI displays remain outside
+Python scope.
 
 [Toxicity Probability Intervals](docs/mtpi.md) adds mTPI decision tables, paper
 safety rules, isotonic final selection, batched trial simulation, and the
@@ -998,18 +1007,24 @@ same explicit prior with a Gibbs sampler; censor integration does not leave a
 conjugate posterior. All seven families accept noninformative right censoring.
 The [rounded-time workflow](docs/rounded-tte-bayesian-gof.md) fits all seven
 families using interval probabilities and explicit transformed-Gaussian priors,
-with a paired randomized Johnson diagnostic. The generic diagnostic also accepts
-discrete/rounded CDF bounds from an appropriately fitted posterior. The dedicated
-right-censored lognormal result has no such diagnostic. Native prior defaults,
-censored diagnostics, rank/trim conventions and reporting remain pending.
+with a paired randomized Johnson diagnostic, and `bcstte_report` exports sorted
+multi-family JSON/HTML reports. The Wine-verified native workflow
+(`bcstte_native.py`) completes `BCSTTE.exe` v1.0's right-censored randomized
+CDF diagnostic, seven-family MLE/Laplace posteriors, `Beta(5, 5)` fallback
+draws, fixed-quantile Rychlik bounds, and BIC/DIC reporting.
 
 [MERIT](docs/merit.md) adds isotonic dose selection, Bayesian interim decisions,
 correlated endpoint simulation and sample-size/boundary optimization for randomized
 dose-optimization trials. Trial replay and simulation support separate interim
-schedules and permanent arm stops. [Interim calibration](docs/merit-interim-search.md)
+schedules and permanent arm stops, with live-verified V1.1.3.0
+`math.ceil(n * fraction)` interim-look rounding (`merit_interim_looks`) and
+sample-size-weighted PAVA stopped-arm pooling
+(`stopped_arm_pooling="weighted_pava"`, alongside backwards-compatible
+`"exclude"`). [Interim calibration](docs/merit-interim-search.md)
 searches final boundaries and maximum sample size under that stopping policy,
-with corner-specific power, error and enrollment summaries. Native pooling
-conventions and reports remain pending.
+with corner-specific power, error and enrollment summaries, and `merit_report`
+exports captured-input JSON/HTML protocol and scenario reports. Exact native
+RNG stream parity and Word/Excel templates remain outside Python scope.
 
 [ESS Regression](docs/regression-ess.md) adds normal and logistic regression prior
 effective sample sizes, including parameter subvectors, using direct expected
@@ -1066,19 +1081,26 @@ vignette's pre-split and `pred_time_2` leakage defects; uninspected Shiny UI
 layouts and downloads remain documented limits.
 
 [1+2+3 rare-disease design](docs/rare-disease-123.md) adds cohort-based
-efficacy/toxicity dose assignment, OBD selection and batched trial simulation with
-correlated endpoints and patient-allocation summaries. The efficacy prior is explicit
-because the public protocol omits it; default decision tables are reproduced.
+efficacy/toxicity dose assignment, OBD selection, batched trial simulation with
+correlated endpoints and patient-allocation summaries, and captured-input
+JSON/HTML protocol reports (`rare_disease_123_report.py`). Live V1.1.0.0
+probing verified the native `Beta(1, 1)` efficacy prior, `n = 3` admissibility
+threshold across all generalized `1+a+b` schedules, `c_E in [0.7, 0.99]`, and
+zero within-cohort staggering (`RareDisease123Design.native(...)`); explicit
+custom priors and thresholds remain supported, while native RNG parity and
+Word/PDF templates remain outside Python scope.
 
 [iBOIN](docs/iboin.md) adds historical-prior elicitation, dose-specific decision
 boundaries, optional robust historical borrowing and complete-outcome dose assignment,
 verified against published and live-app tables. Patient-level replay supports
 accelerated titration, cohort top-up, dose exclusions and safety/precision stops
 within an explicit enrollment budget. [Final selection and serial simulation](docs/iboin-final-simulation.md)
-add optional historical borrowing, explicit isotonic weights and candidate policies,
-replayable trial seeds, and selection/allocation summaries with Monte Carlo uncertainty,
-paired with [saved simulation reports and exact-seed replay](docs/iboin-report.md).
-Native final-selection defaults remain open.
+implement the live-verified V1.6.3.0 `Select MTD` defaults (`Beta(..., 0.05)`
+borrowing, inverse-posterior-variance PAVA weights, BOIN tie-breaking,
+`robust_prior` invariance, and `bound_mtd`) with backwards-compatible explicit
+legacy options, replayable trial seeds, and selection/allocation summaries with
+Monte Carlo uncertainty, paired with
+[saved simulation reports and exact-seed replay](docs/iboin-report.md).
 
 [Bayesian prior ESS](docs/conjugate-ess.md) adds seven conjugate-model calculations,
 with vectorized inputs and an explicit choice between information-based and native
@@ -1087,7 +1109,10 @@ empiric-model trial simulation and expected subset-information paths, with expli
 full versus native posterior moments and continuous versus coarse-grid ESS.
 [TITE-CRM prior ESS](docs/tite-crm-prior-ess.md) adds delayed-toxicity trial
 histories, observed follow-up assessment and an explicit legacy arrival-time
-criterion, preserving signed information. Unknown-mean variance ESS remains pending.
+criterion, preserving signed information. Immutable `BayesESSStudy` JSON/HTML
+reports and 2D/3D prior-sensitivity surfaces (`bayes_ess_study.py`) complete
+the valid public scope; unknown-mean variance ESS is explicitly excluded due to
+upstream Hessian-sign, prior-df, and scale conflicts.
 
 [Survival prior ESS](docs/survival-ess.md) evaluates the native censored-exponential
 information criterion analytically, avoiding Monte Carlo noise and patient loops.
@@ -1217,7 +1242,8 @@ statistic, the paper’s failure-only goodness-of-fit bootstrap, and explicit
 equal-censoring LR inference. The [full-data disease-curve bootstrap](docs/proportional-density-full-bootstrap.md)
 resamples both events and censoring records, refits both curves and retains
 failed-replicate calibration bounds. Unequal-censoring treatment-effect null
-calibration and parameter uncertainty remain pending.
+calibration is explicitly excluded because no restricted-fit procedure was
+published or supplied in the archive.
 
 [Response and Survival](docs/response-survival.md) combines early response
 categories with censored survival for Bayesian adaptive randomization. It includes
@@ -1257,8 +1283,15 @@ and native scenario/dose/utility readers are available. Patient snapshots,
 toxicity-only likelihoods and open-cohort decisions are supported. Single-trial
 calendar simulation includes pending outcomes and explicit final-selection
 conventions. Multi-trial summaries report selection, enrollment, duration and
-normalized utility performance with Monte Carlo errors. Native final-selection
-parity and published operating-characteristic validation remain pending.
+normalized utility performance with Monte Carlo errors. The
+[U2OET 1.8 desktop workflow](docs/u2oet-desktop-study.md) adds Wine-verified
+`U2OET.exe` v1.8 contracts: exact native prior-vector ordering across all four
+model types (`map_u2oet_native_priors`), split-cohort state replay
+(`CohortSize_First`/`NewDose`/`OldDose`), `MakeFinalDecision` eligibility
+(`final_scope="native"`), `safe`/`legacy_1_8` acceptability profiles, section
+4.3 100-bin histograms, mergeable multi-batch OC jobs, and captured-input
+JSON/HTML study reports; native RNG/report byte identity and clinical validity
+remain explicit boundaries.
 [Adaptive trial sampling](docs/u2oet-adaptive-trial.md) applies the corner-utility
 precision target to interim and final PDS/CMI/hybrid fits, with bounded work,
 recorded diagnostics and explicit failure if the draw cap is insufficient.
@@ -1274,14 +1307,12 @@ outcomes, cohort allocation and final selection, with cumulative work limits
 and replay inputs. Optional adaptive precision applies the supplied corner
 target to interim and final analyses, reuses unchanged observed-data fits,
 and fails explicitly if the target or cumulative work limit cannot be met.
-Native prior interpretation and GAO calibration remain open.
 The separate [original 2010 GAO model](docs/u2oet-gao2010.md) now supports
 centered doses, endpoint-specific signed interactions, ordinal probabilities
 and complete/toxicity-only likelihoods. Its separate
 [posterior fitter](docs/u2oet-gao2010-fit.md) uses caller-supplied Gaussian
 coordinates jointly restricted to the valid dose-grid domain and a uniform
-association prior. Elicited prior calibration and native mapping remain open;
-its parameters are distinct from the 2017 comparison model.
+association prior; its parameters are distinct from the 2017 comparison model.
 [Original-model cohort trials](docs/u2oet-gao2010-trials.md) apply posterior
 utility selection, the paper's global all-dose toxicity stopping rule and
 upper-neighbor escalation limits. Explicit truth and evaluability inputs
@@ -1406,20 +1437,27 @@ and contour diagnostics. Seeded simulations report operating characteristics
 and Monte Carlo errors. Native R references distinguish the interactive
 selector from the simulator's unrounded selection rule and expose native
 dropped-observation defects. [Accelerated combination titration](docs/boin-combination-titration.md)
-adds the CRAN single-patient staircase and first-cohort transition. App-specific
-titration options, waterfall titration, the 3+3 run-in and generated protocols remain open.
+adds both the CRAN single-patient staircase and the BOINComb V2.6.4.0 app
+controls (escalation caps via `titration_cap` and second-grade-2 toxicity
+stopping), alongside the V2.6.4.0 3+3 run-in (`target=0.25`), `bound_mtd`
+selection, base-R validated `(n, y)` desirability tables, and captured-input
+JSON/HTML protocol/OC reports (`boin_combination_report.py`). Native Shiny
+Word/Chinese templates, R RNG stream identity, and waterfall-mode titration
+caps/grade-2 stopping remain outside Python scope.
 
-[BOIN12](docs/boin12.md) now includes toxicity/efficacy posterior calculations,
-utility desirability tables, single-stage dose decisions, final OBD selection
-and joint-outcome cohort simulation. Independent R calculations validate the
+[BOIN12](docs/boin12.md) includes toxicity/efficacy posterior calculations,
+utility desirability and explicit-policy nonadditive four-cell tables
+(`rank_desirability_joint`), single-stage dose decisions, live-verified
+V2.2.0.0 3+3 run-in (`toxicity_limit == 0.25`), final OBD selection and
+joint-outcome cohort simulation. Independent R calculations validate the
 posterior, ranks and selection examples. Exact risk-benefit tradeoff mapping
 also feeds the existing decision and simulation APIs. [Two-stage conduct](docs/boin12-two-stage.md)
 adds toxicity-only escalation followed by joint-endpoint optimization, with
 explicit threshold timing and retained trial outcomes. [Saved design reports](docs/boin12-report.md)
 capture joint scenario probabilities, design settings, seeds, selection
 frequencies and Monte Carlo errors for reproducible single- or two-stage
-analyses. Unresolved 3+3 run-in precedence remains open; native support for
-nonadditive RDS enumeration is unverified.
+analyses. Under-development multilevel endpoints and native nonadditive UI
+formatting remain outside Python scope.
 
 [BF-BOIN](docs/bf-boin.md) adds backfill eligibility, pooled dose decisions,
 posterior safety exclusions and final MTD selection. Assigned and evaluated
@@ -1488,7 +1526,8 @@ DBCD. It accounts for pending assignment counts and allocation floors.
 [Trial conduct and simulation](docs/barpo-trials.md) add balanced burn-in,
 cohort allocation, scheduled arm/trial stopping, replayable assignments and
 operating characteristics with cumulative efficacy and false-declaration rates.
-Native DBCD target construction and reports remain open.
+Live BARPO V2.0.3.0 interface confirmation was recorded on 2026-12-16; native
+DBCD target construction and reports remain open.
 
 [PLBARPO control monitoring](docs/plbarpo-control.md) adds entire-trial and
 concurrent control comparisons. Explicit enrollment windows and observation
@@ -1598,8 +1637,13 @@ interim dose conduct. [Calendar replay](docs/tite-boin12-calendar.md) connects
 either conduct method to staggered arrivals, delayed endpoint observation,
 suspension and final ascertainment. [Operating-characteristic simulation](docs/tite-boin12-operating-characteristics.md)
 adds repeated binary trials, explicit event-time policies, replayable random streams,
-and selection, allocation and duration summaries with Monte Carlo uncertainty.
-Native pending-data safety details and categorical outcomes remain open.
+and selection, allocation and duration summaries with Monte Carlo uncertainty,
+paired with captured-input JSON/HTML reports (`tite_boin12_report.py`). Live
+V1.4.3.0 Day-315 cross-checking confirmed AL de-escalation agreement (resolving
+the printed Table 2 mismatch) and exposes both the paper's conditional-survival
+default (`pending_imputation="conditional"`) and live `Trial Conduct` parity
+(`pending_imputation="unconditional"`). Under-development categorical endpoints
+remain outside Python scope.
 
 [U-BOIN joint utilities](docs/uboin.md) add exact categorical Dirichlet
 posterior moments, toxicity/efficacy admissibility and winner, proportional or
@@ -1635,8 +1679,10 @@ ten-row numerical summary, retaining full precision alongside rounded output.
 classification, efficacy, familywise false-positive and single-cluster rates
 with Monte Carlo errors and retained sampler diagnostics. Optional subgroup
 ESS summaries retain each trial's estimate and report its mean and Monte Carlo
-error. Source conflicts
-prevent claiming reproduction of the paper's classification tables.
+error. Native `BaCIS_InputTemplate.csv` study/JSON/CSV/HTML workflows
+(`bacis_study.py`) and Stage-2 posterior plots (`bacis_stage2_plot.py`)
+complete the valid public scope; upstream paper/package fixed-cutoff conflicts
+remain documented rather than fabricated.
 
 [BCHM subgroup borrowing](docs/bchm.md) adds patient-weighted clustering,
 co-clustering similarities and a separate similarity-weighted hierarchy for each
@@ -1700,15 +1746,18 @@ simulations, TMML/CSV readers, patient edit/reopen and diagnostic reports. Origi
 the information criterion; original stochastic-stream/MCMC and full GUI/file identity
 remain explicit limits.
 
-[bCRM single-outcome dose finding](docs/bcrm.md) adds the fixed-intercept
-logistic CRM, bounded asymptotes and deterministic uniform-slope posterior
-summaries. It separates mean probabilities from probabilities at the mean
-slope, with independent R checks of ordinary and concentrated posteriors.
-Single-outcome allocation supports target selection, an escalation cap and
-cohort stopping rules with explicit probability estimates. The guide-defined
-extreme-dose extra-allocation correction is also available as a stable
-scalar/vector probability calculation.
-The bivariate association model and full native simulation workflow remain open.
+[bCRM single-outcome and bivariate dose finding](docs/bcrm.md) adds the
+fixed-intercept logistic CRM, bounded asymptotes, deterministic uniform-slope
+posterior summaries, Goodman (1995) presets, and JSON/HTML study reports
+(`bcrm_simulation.py`). It separates mean probabilities from probabilities at
+the mean slope, with independent R checks of ordinary and concentrated
+posteriors, and includes the guide-defined extreme-dose extra-allocation
+correction. `bcrm_bivariate.py` completes the Wine-verified `bCRMmodel.exe`
+v0.1.4 (bCRM 1.1.3) workflows: averaged-dose bivariate `Beta1`/`Beta2`
+posteriors, `Psi`/`s.d.Psi` joint-event summaries, empirical extreme-dose
+futility stopping, native extreme-dose allocation, two-stage MTD→MED control,
+and post-trial 4PL Hill MLE/MH estimation. Deterministic quadrature replaces
+native MCMC without claiming RNG-stream parity.
 
 [BMA-CRM and ordinary power-model CRM](docs/bmacrm.md) add posterior model
 weights, dose toxicity estimates, and overdose probabilities using the current
@@ -1733,9 +1782,10 @@ accumulating posterior draws. The [CRM desktop workflow](docs/crm-desktop.md)
 and [explicit-date desktop conduct](docs/crm-desktop-conduct.md) complete saved
 studies, patient edits, cohort replay, simulation and captured HTML reports for
 CRM Suite and BMA-CRM Simulator, while [skeleton calibration](docs/bmacrm-calibration.md)
-adds indifference-interval skeleton generation, nonequivalence `Q`, two-stage
-calibration and Yin & Yuan (2009 JASA) one-level conduct (hidden online Shiny
-defaults remain unverified).
+adds indifference-interval skeleton generation (`dfcrm::getprior` parity),
+nonequivalence `Q`, two-stage calibration with JSON/HTML reports, and Yin & Yuan
+(2009 JASA) one-level conduct (completing the public/valid scope, with unexposed
+online Shiny server defaults noted explicitly).
 [Bayesian model selection and Occam's window](docs/crm-model-selection.md)
 add alternative model aggregation throughout these CRM workflows, with original
 priors preserved so excluded models can reenter as observations accumulate.
@@ -1817,8 +1867,12 @@ Trial and aggregate simulations accept these tables independently of the
 fitted model, supporting model-misspecification studies.
 [Prior calibration](docs/cibolus-calibration.md) adds balanced pseudo data,
 posterior-mean averaging, prior probability moments and beta ESS, with explicit
-joint elicitation tables and prior variances. Automatic variance selection,
-calendar conduct and native workflows remain open.
+joint elicitation tables and prior variances. Official `CiBolus v1.1`
+(`CIBOLUS_V1.1.zip`) Wine verification and `cibolus_study.py` complete the v1.1
+desktop bundle parsers, no-response-only `beta4` confirmation, 3-decimal native
+manuscript prior, `safe`/`legacy_1_1` selector profiles, and versioned
+JSON/HTML study reports; v1.1 itself has no calendar/pending conduct or
+automatic variance search.
 
 [Pinnacle](docs/pinnacle.md) detects and quantifies protein spots in aligned
 two-dimensional gel images. It combines streaming image averaging, undecimated
@@ -1951,8 +2005,12 @@ diagnostics accompany probability checks on requested profiles. Repeated-visit
 data can be converted into subject-level intervals with baseline covariates
 and source-row provenance. [Competing-risk coefficient bootstrapping](docs/interval-competing-risk-bootstrap.md)
 adds covariance and standard errors from complete resampled refits, with explicit
-failure records. Broader categorical encoding, remaining forest workflows and
-full native application workflows remain open.
+failure records. Marginal covariate histograms (`draw_histogram=True`) and the
+unified 10-family `SurvivalContourStudy` dispatcher with native modal
+categorical defaults and JSON/HTML reports (`survival_contour_study.py`)
+complete the valid public scope; unsupported interval-censored baseline
+confidence surfaces and iterative forest imputation remain explicitly excluded
+limits.
 
 [STPLAN study planning](docs/stplan.md) provides all 25 forward power and retention
 procedures for normal, log-normal, exponential, correlation, binary, and Poisson

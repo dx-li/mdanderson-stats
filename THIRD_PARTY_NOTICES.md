@@ -1595,3 +1595,88 @@ NCBI E-utilities. No article XML, figures, or copyrighted prose is redistributed
 all Python implementations are independently authored from the published
 mathematical specifications, and existing repository license notices remain
 unchanged.
+
+## v0.2.0 native archive and Wine reference verification (December 2026)
+
+Five additional official MD Anderson desktop distributions were audited locally
+from the gitignored `research/raw/` directory (with bounded Wine reference
+execution under `scottyhardy/docker-wine:latest`, `linux/amd64`,
+`WINEARCH=win32` where noted) to verify previously undocumented native
+contracts:
+
+- **`CiBolus` v1.1 (`CIBOLUS_V1.1.zip`)**: SHA-256
+  `fc6d32fd68f96e5d73d0ae6ac9079c93d3497203a5ae2a34a838dc44cb63e225`. Live
+  `CiBolus.exe` v1.1 runs and binary inspection verified the no-response-only
+  `beta4` term, 3-decimal manuscript prior, desktop text bundle parsers,
+  `safe`/`legacy_1_1` selector profiles, and exact v1.1 scope in `cibolus.py`,
+  `cibolus_decision.py`, `cibolus_study.py`, and
+  `tests/fixtures/cibolus-native-reference.json`.
+- **`BCSTTE` v1.0 (`BCSTTE_V1.0.exe`)**: SHA-256
+  `fe11b7f0d1247ffa60b88b63bb2f0bc7134ec7628ce323a92be1a5feea471279`. Live
+  `BCSTTE.exe` v1.0 runs verified the right-censored randomized CDF diagnostic,
+  seven-family MLE/Laplace posterior, `Beta(5, 5)` fallback perturbations,
+  fixed-quantile Rychlik bound, and BIC/DIC definitions in `bcstte_native.py`,
+  `bayesian_chi_square.py`, and `tests/fixtures/bcstte-native-reference.json`.
+- **`PerfectMatch` v2.1 (`PerfectMatchv2.1.zip`)**: SHA-256
+  `e688fce76c0a9b938aa3d6041f3e27e0d15e141742d3542e15cd1e6d19218b91`. Binary and
+  schema inspection of `PerfectMatch.exe` v2.1, `Help.pdf`, and bundled `Data/`
+  schemas verified the 82-parameter energy files, probe-tab/gene-info/text-CEL
+  parsers, `.pdn` QC definitions, `PDNN.log` fitness, and §1.3 fold-change
+  formula in `perfectmatch_files.py` and
+  `tests/fixtures/perfectmatch-v21-reference.json`.
+- **`U2OET` v1.8 (`U2OET_V1.8.zip`)**: SHA-256
+  `b40a200f9e93aadbf8b247251a7e548ed6f8fb59a6157a7bafcd819a3c11ec9c`. Live
+  `U2OET.exe` v1.8 Wine runs verified native prior-vector coordinate orderings
+  across all four model types, split-cohort state replay, `MakeFinalDecision`
+  eligibility, `safe`/`legacy_1_8` acceptability profiles, and section 4.3
+  histogram conventions in `u2oet_desktop_study.py`, `u2oet_patients.py`,
+  `u2oet_simulation.py`, `u2oet_report.py`, and
+  `tests/fixtures/u2oet-native-reference.json`.
+- **`bCRM` v1.1.3 (`bCRM_V1.1.3.zip`)**: archive SHA-256
+  `a05cb3358711d85a59baf7924ae339f76d782697938e09493e0134adbee8af55`
+  (`bCRMmodel.exe` v0.1.4 SHA-256 `91b2f3676290d42f...`). Live Wine runs
+  verified the averaged-dose bivariate `Beta1`/`Beta2` model, `Psi`/`s.d.Psi`
+  summary, empirical extreme-dose futility rule, native extreme-dose allocation
+  probability, two-stage MTD→MED controller, and post-trial 4PL Hill MLE/MH
+  workflow in `bcrm_bivariate.py` and
+  `tests/fixtures/bcrm-native-reference.json`.
+
+No original archive, installer, executable, DLL, manual, or bundled data file
+is redistributed by this package. All Python implementations and synthetic
+numerical verification fixtures are independently authored, and no existing
+upstream license terms or redistribution restrictions are altered.
+
+## 2026-12-16 live MD Anderson Shiny application probes
+
+Seven live MD Anderson Biostatistics Shiny web applications were probed on
+December 16, 2026 to verify behavioral contracts, parameter bounds, and
+numerical outputs against independently authored Python implementations:
+
+- **`BOINComb` V2.6.4.0** (`Guide.pdf` Remarks 2/3/5, `Safety.pdf`): 3+3 run-in
+  at `target=0.25`, accelerated titration escalation caps and second-grade-2
+  stopping, and `bound_mtd` selection (`boin_combination.py`,
+  `boin_combination_simulation.py`, `boin_combination_report.py`).
+- **`BOIN12` V2.2.0.0** (PID 1048): 3+3 run-in at `toxicity_limit=0.25`
+  (`Simulation` rule verified quantitatively; `Trial Conduct` UI quirk
+  documented) (`boin12.py`, `boin12_two_stage.py`, `boin12_report.py`).
+- **`iBOIN` V1.6.3.0** (PID 1040): `Select MTD` `Beta(..., 0.05)` borrowing,
+  inverse-posterior-variance PAVA weights, BOIN tie-breaking, `robust_prior`
+  invariance, and `boundMTD` filtering (`iboin_final.py`, `iboin_simulation.py`,
+  `iboin_report.py`).
+- **`TITE-BOIN12` V1.4.3.0** (PID 1062): Day-315 Table 2 decision agreement
+  with Python AL, marginal toxicity/efficacy checks, and `Trial Conduct`
+  `pending_imputation="unconditional"` desirability convention (`tite_boin12.py`).
+- **`MERIT` V1.1.3.0** (PID 1126): `math.ceil(n * fraction)` fractional
+  interim-look rounding and sample-size-weighted PAVA pooling across unequal or
+  early-stopped arms (`merit_interims.py`, `merit_trial.py`).
+- **`1+2+3` V1.1.0.0** (PID 1188): `Beta(1, 1)` efficacy prior, `n=3` minimum
+  admissibility count across generalized `1+a+b` schedules, `c_E in [0.7, 0.99]`,
+  and zero within-cohort staggering (`rare_disease_123.py`,
+  `rare_disease_123_report.py`).
+- **`BARPO` V2.0.3.0**: live interface confirmation recorded while DBCD
+  desired-target vector construction remains unexposed server logic (entry #130
+  remains partial).
+
+No upstream Shiny server code, R scripts, HTML/Word report templates, or UI
+assets are copied or redistributed. All existing repository license terms and
+third-party notices remain unchanged.

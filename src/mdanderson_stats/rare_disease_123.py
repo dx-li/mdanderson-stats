@@ -1,6 +1,7 @@
 """Complete-outcome 1+2+3 rare-disease dose assignment from the public protocol."""
 
 from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -65,13 +66,76 @@ class RareDisease123Design:
         object.__setattr__(self, "admissibility_min_patients", threshold)
         if not 0.05 <= self.target_toxicity <= 0.6 or not 0.1 <= self.minimum_efficacy <= 0.9:
             raise ValueError("target_toxicity must be in [.05,.6], minimum_efficacy in [.1,.9]")
-        if (
-            not 0 < self.efficacy_cutoff < 1
-            or not 1 - self.efficacy_cutoff < self.escalation_cutoff < 1
+        if not 0 < self.efficacy_cutoff < 1 or not (
+            self.efficacy_cutoff + self.escalation_cutoff > 1.0
+            and 1.0 - self.efficacy_cutoff < self.escalation_cutoff < 1.0
         ):
             raise ValueError(
                 "require 0<efficacy_cutoff<1 and 1-efficacy_cutoff<escalation_cutoff<1"
             )
+
+    @classmethod
+    def native(
+        cls,
+        *,
+        target_toxicity: float = 0.28,
+        minimum_efficacy: float = 0.6,
+        efficacy_cutoff: float = 0.9,
+        escalation_cutoff: float = 0.5,
+        second_cohort_size: int = 2,
+        third_cohort_size: int = 3,
+    ) -> Self:
+        """Build a design using the live V1.1.0.0 verified defaults.
+
+        Uses the verified ``Beta(1, 1)`` efficacy prior, minimum admissibility
+        count ``n = 3`` for all generalized ``1+a+b`` cohort schedules, and
+        validates the live app's ``efficacy_cutoff in [0.7, 0.99]`` range.
+        """
+        c_e = scalar(efficacy_cutoff, "efficacy_cutoff")
+        if not 0.7 <= c_e <= 0.99:
+            raise ValueError("native 1+2+3 efficacy_cutoff must lie in [0.7, 0.99]")
+        return cls(
+            efficacy_prior=(1.0, 1.0),
+            target_toxicity=target_toxicity,
+            minimum_efficacy=minimum_efficacy,
+            efficacy_cutoff=c_e,
+            escalation_cutoff=escalation_cutoff,
+            second_cohort_size=second_cohort_size,
+            third_cohort_size=third_cohort_size,
+            admissibility_min_patients=3,
+        )
+
+    def efficacy_admissibility_min_responses(
+        self, sample_sizes: ArrayLike | None = None
+    ) -> NDArray[np.int64]:
+        """Minimum responses required for efficacy admissibility at each sample size.
+
+        Returns ``0`` for counts strictly below ``admissibility_min_patients``
+        (never checked for futility), and ``n + 1`` if no response count passes.
+        """
+        sizes = (
+            np.asarray(self.cumulative_cohort_sizes[1:], dtype=np.int64)
+            if sample_sizes is None
+            else count(sample_sizes, "sample_sizes").astype(np.int64)
+        )
+        if sizes.ndim != 1 or sizes.size == 0 or np.any(sizes < 1):
+            raise ValueError("sample_sizes must be a nonempty 1D vector of positive counts")
+        a, b = self.efficacy_prior
+        threshold = self.admissibility_min_patients
+        assert threshold is not None
+        result = np.empty(sizes.size, dtype=np.int64)
+        for idx, n_val in enumerate(sizes):
+            n_int = int(n_val)
+            if n_int < threshold:
+                result[idx] = 0
+                continue
+            responses = np.arange(n_int + 1, dtype=np.float64)
+            futile = betainc(responses + a, n_int - responses + b, self.minimum_efficacy) >= (
+                self.efficacy_cutoff
+            )
+            passing = np.flatnonzero(~futile)
+            result[idx] = int(passing[0]) if passing.size else n_int + 1
+        return _owned(result)
 
     @property
     def toxicity_boundaries(self) -> tuple[float, float]:

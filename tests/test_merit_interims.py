@@ -12,6 +12,8 @@ from mdanderson_stats import (
     simulate_merit,
     simulate_merit_interims,
 )
+from mdanderson_stats.merit_interims import merit_interim_looks
+from mdanderson_stats.merit_trial import merit_weighted_isotonic_counts
 
 
 def test_boundaries_equal_direct_posterior_events():
@@ -111,3 +113,89 @@ def test_simulation_matches_exact_stopping_paths_and_no_look_replay():
     np.testing.assert_equal(no_looks.toxicity, fixed.toxicity)
     np.testing.assert_equal(no_looks.efficacy, fixed.efficacy)
     np.testing.assert_equal(no_looks.admissible, fixed.admissible)
+
+
+@pytest.mark.parametrize(
+    ("n_per_arm", "expected"),
+    [
+        (44, [15, 22, 30]),
+        (35, [12, 18, 24]),
+        (32, [11, 16, 22]),
+        (25, [9, 13, 17]),
+        (18, [6, 9, 12]),
+    ],
+)
+def test_merit_interim_looks_matches_live_v1_1_3_0_ceil_rounding(n_per_arm, expected):
+    looks = merit_interim_looks(n_per_arm, [1 / 3, 1 / 2, 2 / 3])
+    np.testing.assert_array_equal(looks, expected)
+    assert not looks.flags.writeable
+    # Verified looks plug directly into MERITInterims.boundaries.
+    policy = MERITInterims(0.2, 0.4, toxicity_looks=looks, efficacy_looks=looks)
+    table = policy.boundaries(n_per_arm)
+    np.testing.assert_array_equal(table.patients, expected)
+
+
+def test_merit_interim_looks_validation():
+    assert merit_interim_looks(20, []).size == 0
+    for bad in ([0.0, 0.5], [0.5, 1.0], [0.6, 0.4], [0.5, 0.5]):
+        with pytest.raises(ValueError, match="fractions"):
+            merit_interim_looks(20, bad)
+    # Colliding rounded counts at tiny n raise cleanly.
+    with pytest.raises(ValueError, match="rounded interim looks"):
+        merit_interim_looks(2, [1 / 3, 1 / 2])
+
+
+def test_live_trial_conduct_unequal_arm_weighted_pava_and_replay():
+    # Live V1.1.3.0 Trial Conduct ("Run Isotonic Transformaion"):
+    # Dose 1: n=15, tox=6, eff=3; Dose 2: n=44, tox=8, eff=20
+    # Weighted PAVA toxicities: (6+8)/(15+44)*15 = 3.5593 -> 3.6; *44 = 10.4407 -> 10.4.
+    iso_tox = merit_weighted_isotonic_counts([15, 44], [6, 8])
+    iso_eff = merit_weighted_isotonic_counts([15, 44], [3, 20])
+    np.testing.assert_allclose(iso_tox, [14 * 15 / 59, 14 * 44 / 59])
+    np.testing.assert_allclose(np.round(iso_tox, 1), [3.6, 10.4])
+    np.testing.assert_allclose(iso_eff, [3.0, 20.0])
+
+    # Replay the exact unequal-arm stopping scenario with run_merit_trial:
+    # Dose 1 stops at interim look n=15 (tox=6, eff=3); Dose 2 completes n=44 (tox=8, eff=20).
+    tox_outcomes = np.zeros((44, 2), dtype=np.int64)
+    tox_outcomes[:6, 0] = 1
+    tox_outcomes[15:23, 1] = 1
+    eff_outcomes = np.zeros((44, 2), dtype=np.int64)
+    eff_outcomes[:3, 0] = 1
+    eff_outcomes[:20, 1] = 1
+    policy = MERITInterims(
+        toxicity_target=0.2,
+        efficacy_target=0.4,
+        toxicity_looks=merit_interim_looks(44, [1 / 3]),
+    )
+    # Under weighted_pava, Dose 2's pooled toxicity count is 10.4407:
+    # rejected at toxicity_max=10, admissible at toxicity_max=11.
+    rejected = run_merit_trial(
+        MERITDesign(44, 10, 15, doses=2),
+        policy,
+        tox_outcomes,
+        eff_outcomes,
+        stopped_arm_pooling="weighted_pava",
+    )
+    np.testing.assert_array_equal(rejected.patients, [[15, 44]])
+    np.testing.assert_array_equal(rejected.stopped_toxicity, [[True, False]])
+    np.testing.assert_array_equal(rejected.admissible, [[False, False]])
+
+    admitted = run_merit_trial(
+        MERITDesign(44, 11, 15, doses=2),
+        policy,
+        tox_outcomes,
+        eff_outcomes,
+        stopped_arm_pooling="weighted_pava",
+    )
+    np.testing.assert_array_equal(admitted.admissible, [[False, True]])
+
+    # Contrast with legacy exclude policy where Dose 2's unpooled tox=8 <= 10 is admissible.
+    excluded = run_merit_trial(
+        MERITDesign(44, 10, 15, doses=2),
+        policy,
+        tox_outcomes,
+        eff_outcomes,
+        stopped_arm_pooling="exclude",
+    )
+    np.testing.assert_array_equal(excluded.admissible, [[False, True]])

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -14,6 +14,105 @@ from .chi_square_order_bounds import ChiSquareOrderBounds, chi_square_order_boun
 
 _MAX_DISCRETE_CDF_CELLS = 1_000_000
 _MAX_DISCRETE_COUNT_CELLS = 2_000_000
+BinConvention = Literal["upper_inclusive", "lower_inclusive"]
+
+
+@dataclass(frozen=True)
+class BCSTTERychlikBound:
+    """Fixed-quantile Rychlik order-statistic upper bound from BCSTTE.
+
+    Attributes:
+        quantile: Nominal quantile level (e.g. ``0.95`` in BCSTTE Table 2).
+        rank: One-based order-statistic rank used in the Rychlik denominator.
+        sample_index: Zero-based index into the ascending sorted statistics.
+        order_statistic: Selected chi-square order statistic.
+        degrees_of_freedom: Reference chi-square degrees of freedom (``bins - 1``).
+        sample_size: Number of posterior draws ``J``.
+        reference_tail: Asymptotic chi-square survival probability at ``order_statistic``.
+        p_value_bound: ``min(1, J * reference_tail / (J - rank + 1))``.
+        native_indexing: Whether BCSTTE.exe's zero-based ``k = int(J * q + 0.5)``
+            indexing convention was used (where ``sample_index = k`` while the
+            denominator uses ``J - k + 1``).
+    """
+
+    quantile: float
+    rank: int
+    sample_index: int
+    order_statistic: float
+    degrees_of_freedom: int
+    sample_size: int
+    reference_tail: float
+    p_value_bound: float
+    native_indexing: bool
+
+
+def bcstte_rychlik_bound(
+    statistics: ArrayLike,
+    degrees_of_freedom: int,
+    *,
+    quantile: float = 0.95,
+    native_indexing: bool = False,
+) -> BCSTTERychlikBound:
+    """Evaluate Rychlik's single-quantile upper bound matching BCSTTE Table 2.
+
+    Native ``BCSTTE.exe`` evaluates Rychlik's inequality at a single fixed
+    quantile (reporting ``0.95`` in the HTML table and computing ``0.80``,
+    ``0.90``, ``0.95`` internally) rather than searching across all ranks:
+
+    .. math::
+        P(X^2_{(r)} > t) \\le \\min(1, J \\cdot S_{\\chi^2_{K-1}}(t) / (J - r + 1)).
+
+    With ``native_indexing=False`` (default), ``rank = clamp(round_half_up(J * q), 1, J)``
+    selects the exact 1-based order statistic ``sorted[rank - 1]``. With
+    ``native_indexing=True``, this reproduces ``BCSTTE.exe``'s exact binary
+    indexing: ``k = floor(J * q + 0.5)``, indexing ``sorted[k]`` (requiring
+    ``k < J``) with denominator ``J - k + 1``.
+    """
+    values = finite(statistics, "statistics")
+    if values.ndim != 1 or values.size < 1:
+        raise ValueError("statistics must be a nonempty one-dimensional real vector")
+    if np.any(values < 0.0):
+        raise ValueError("statistics must be nonnegative")
+    df_raw = scalar(degrees_of_freedom, "degrees_of_freedom")
+    if df_raw != int(df_raw) or not 1 <= int(df_raw) <= 1000:
+        raise ValueError("degrees_of_freedom must be an integer in 1..1000")
+    df = int(df_raw)
+    q = scalar(quantile, "quantile")
+    if not 0.0 < q < 1.0:
+        raise ValueError("quantile must lie strictly in (0, 1)")
+    if not isinstance(native_indexing, bool):
+        raise ValueError("native_indexing must be a bool")
+
+    j_count = int(values.size)
+    sorted_vals = np.sort(values)
+    k = int(np.floor(j_count * q + 0.5))
+    if native_indexing:
+        if not 0 <= k < j_count:
+            raise ValueError(
+                f"native BCSTTE indexing requires floor(J * quantile + 0.5) < J "
+                f"(got k={k} for J={j_count}, quantile={q})"
+            )
+        sample_index = k
+        rank = k
+    else:
+        rank = max(1, min(j_count, k))
+        sample_index = rank - 1
+
+    order_stat = float(sorted_vals[sample_index])
+    tail = float(gammaincc(df / 2.0, order_stat / 2.0))
+    denom = j_count - rank + 1
+    bound = float(min(1.0, (j_count * tail) / denom))
+    return BCSTTERychlikBound(
+        quantile=q,
+        rank=rank,
+        sample_index=sample_index,
+        order_statistic=order_stat,
+        degrees_of_freedom=df,
+        sample_size=j_count,
+        reference_tail=tail,
+        p_value_bound=bound,
+        native_indexing=native_indexing,
+    )
 
 
 @dataclass(frozen=True)
@@ -34,22 +133,39 @@ class BayesianChiSquare:
             self.statistic, self.degrees_of_freedom, upper_trim=upper_trim
         )
 
+    def rychlik_bound(
+        self, *, quantile: float = 0.95, native_indexing: bool = False
+    ) -> BCSTTERychlikBound:
+        """Single-quantile Rychlik upper bound matching BCSTTE Table 2."""
+        return bcstte_rychlik_bound(
+            self.statistic,
+            self.degrees_of_freedom,
+            quantile=quantile,
+            native_indexing=native_indexing,
+        )
+
 
 def bayesian_chi_square_cdf(
     cdf_samples: ArrayLike,
     *,
     bins: int | None = None,
     critical_probability: float = 0.95,
+    bin_convention: BinConvention = "upper_inclusive",
 ) -> BayesianChiSquare:
     """Evaluate Johnson (2004) equations (2)-(3) for posterior CDF draws.
 
     Input shape is (posterior samples, observations); each row evaluates the
     *observed* data under one jointly sampled parameter vector. Do not substitute
     posterior-predictive observations or repeated MLEs. Equal-probability bins
-    include the upper boundary. Numerical CDF zero belongs to the first bin.
-    Reference tails and their posterior average are not calibrated p-values for
-    the averaged statistic. Degrees of freedom are bins-1, with no parameter deduction.
+    include the upper boundary when ``bin_convention="upper_inclusive"`` (default,
+    where CDF zero belongs to the first bin), or include the lower boundary when
+    ``bin_convention="lower_inclusive"`` (matching native ``BCSTTE.exe``, where
+    ``bin = K - 1 if u >= 1 else floor(K * u)``). Reference tails and their
+    posterior average are not calibrated p-values for the averaged statistic.
+    Degrees of freedom are bins-1, with no parameter deduction.
     """
+    if bin_convention not in {"upper_inclusive", "lower_inclusive"}:
+        raise ValueError("bin_convention must be 'upper_inclusive' or 'lower_inclusive'")
     cdf = finite(cdf_samples, "cdf_samples")
     if cdf.ndim != 2 or cdf.shape[0] < 1 or cdf.shape[1] < 2 or cdf.size > 20000000:
         raise ValueError(
@@ -69,7 +185,11 @@ def bayesian_chi_square_cdf(
     edges = np.arange(1, k) / k
     for start in range(0, cdf.shape[0], 256):
         batch = cdf[start : start + 256]
-        ids = np.searchsorted(edges, batch, side="left")
+        if bin_convention == "upper_inclusive":
+            ids = np.searchsorted(edges, batch, side="left")
+        else:
+            ids = np.where(batch >= 1.0, k - 1, np.floor(batch * k).astype(np.int64))
+            ids = np.clip(ids, 0, k - 1)
         counts[start : start + len(batch)] = np.bincount(
             (ids + np.arange(len(batch))[:, None] * k).ravel(),
             minlength=len(batch) * k,
@@ -234,6 +354,96 @@ def bayesian_chi_square_discrete_cdf(
     if np.any(~np.isfinite(randomized_cdf)):
         raise ArithmeticError("randomized CDF values are not representable")
     return bayesian_chi_square_cdf(randomized_cdf, bins=int(bin_count), critical_probability=level)
+
+
+def bayesian_chi_square_censored_cdf(
+    cdf_samples: ArrayLike,
+    event: ArrayLike,
+    *,
+    rng: int | np.random.Generator,
+    bins: int | None = None,
+    critical_probability: float = 0.95,
+    lower_cdf_samples: ArrayLike | None = None,
+    upper_cdf_samples: ArrayLike | None = None,
+    bin_convention: BinConvention = "upper_inclusive",
+) -> BayesianChiSquare:
+    """Evaluate BCSTTE's native right-censored Bayesian chi-square diagnostic.
+
+    Verified directly against ``BCSTTE.exe`` (``BayesianChiSquareFinder::ChiSquare``):
+    for each posterior draw ``j`` and observation ``i``:
+
+    - If ``event[i]`` is ``False`` (right-censored at ``t_i``), randomize the
+      probability integral transform uniformly on ``[F(t_i | theta_j), 1]``:
+      ``U_{j,i} = F(t_i | theta_j) + (1 - F(t_i | theta_j)) * V_{j,i}`` with
+      ``V_{j,i} ~ Uniform(0, 1)``.
+    - If ``event[i]`` is ``True`` and ``lower_cdf_samples`` / ``upper_cdf_samples``
+      are omitted (continuous observation), use ``U_{j,i} = F(t_i | theta_j)``.
+    - If ``event[i]`` is ``True`` and ``lower_cdf_samples`` / ``upper_cdf_samples``
+      are supplied (discrete/rounded observation, matching ``BCSTTE.exe --discrete``),
+      draw ``U_{j,i} ~ Uniform(F_lo, F_hi)``. Note that native ``BCSTTE.exe``
+      still uses ``(F(t_i), 1)`` for right-censored observations even under
+      ``--discrete``.
+
+    All ``n`` observations (both uncensored events and randomized right-censored
+    observations) are counted into the ``K`` equal-probability bins, yielding the
+    standard Pearson statistic ``X^2 = (K / n) * sum(m_b^2) - n`` against
+    ``chi2(K - 1)``.
+    """
+    if bin_convention not in {"upper_inclusive", "lower_inclusive"}:
+        raise ValueError("bin_convention must be 'upper_inclusive' or 'lower_inclusive'")
+    cdf = finite(cdf_samples, "cdf_samples")
+    if cdf.ndim != 2 or cdf.shape[0] < 1 or cdf.shape[1] < 2 or cdf.size > 20000000:
+        raise ValueError(
+            "require a sample-by-observation matrix, >=2 observations and <=20 million cells"
+        )
+    if np.any((cdf < 0.0) | (cdf > 1.0)):
+        raise ValueError("CDF samples must be in [0,1]")
+    draws, observations = cdf.shape
+    events = _event_indicator(event, observations)
+    if (lower_cdf_samples is None) != (upper_cdf_samples is None):
+        raise ValueError("lower_cdf_samples and upper_cdf_samples must be supplied together")
+
+    if isinstance(rng, np.random.Generator):
+        generator = rng
+    elif isinstance(rng, (int, np.integer)) and not isinstance(rng, (bool, np.bool_)):
+        seed = int(rng)
+        if not 0 <= seed <= np.iinfo(np.uint64).max:
+            raise ValueError("rng seed must be a nonnegative uint64 integer")
+        generator = np.random.default_rng(seed)
+    else:
+        raise TypeError("rng must be an explicit nonnegative integer seed or NumPy Generator")
+
+    pit = np.array(cdf, dtype=np.float64, copy=True)
+
+    if lower_cdf_samples is not None and upper_cdf_samples is not None:
+        lo = finite(lower_cdf_samples, "lower_cdf_samples")
+        hi = finite(upper_cdf_samples, "upper_cdf_samples")
+        if lo.shape != cdf.shape or hi.shape != cdf.shape:
+            raise ValueError("lower_cdf_samples and upper_cdf_samples must match cdf_samples shape")
+        if np.any((lo < 0.0) | (lo > 1.0)) or np.any((hi < 0.0) | (hi > 1.0)):
+            raise ValueError("lower_cdf_samples and upper_cdf_samples must lie in [0,1]")
+        ev_idx = np.flatnonzero(events)
+        if ev_idx.size > 0:
+            ev_lo = lo[:, ev_idx]
+            ev_hi = hi[:, ev_idx]
+            if np.any(ev_lo > ev_hi):
+                raise ValueError("lower_cdf_samples must not exceed upper_cdf_samples on events")
+            u_ev = generator.random((draws, ev_idx.size))
+            pit[:, ev_idx] = ev_lo + u_ev * (ev_hi - ev_lo)
+
+    cens_idx = np.flatnonzero(~events)
+    if cens_idx.size > 0:
+        f_cens = pit[:, cens_idx]
+        v_cens = generator.random((draws, cens_idx.size))
+        pit[:, cens_idx] = f_cens + (1.0 - f_cens) * v_cens
+
+    pit = np.clip(pit, 0.0, 1.0)
+    return bayesian_chi_square_cdf(
+        pit,
+        bins=bins,
+        critical_probability=critical_probability,
+        bin_convention=bin_convention,
+    )
 
 
 @dataclass(frozen=True)

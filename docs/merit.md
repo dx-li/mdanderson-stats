@@ -114,8 +114,25 @@ the fixed-size simulator exactly when interims are disabled.
 
 The app's [interim help](https://biostatistics.mdanderson.org/shinyapps/MERIT/InterimsHelp.pdf)
 describes arm-specific monitoring and separate endpoint schedules.
-`MERITInterims` takes explicit integer patient counts, avoiding ambiguity about
-how fractional information times are rounded. An empty schedule disables that
+Direct probing of the live V1.1.3.0 MERIT Shiny app (PID 1126, verified
+December 16, 2026) resolved both the fractional interim-look rounding and the
+unequal-arm isotonic pooling convention:
+
+- **Fractional interim-look rounding**: `merit_interim_looks(n_per_arm, fractions)`
+  converts information fractions in `(0, 1)` to integer look counts using
+  `math.ceil(n_per_arm * fraction)` (verified on `fractions=[1/3, 1/2, 2/3]`
+  for `n=44 -> 15, 22, 30`, `n=35 -> 12, 18, 24`, `n=32 -> 11, 16, 22`,
+  `n=25 -> 9, 13, 17`, and `n=18 -> 6, 9, 12`).
+- **Unequal-arm / stopped-arm pooling**: live `Trial Conduct` (`Run Isotonic
+  Transformaion`) on unequal arm sizes (`Dose 1: n=15, tox=6, eff=3`;
+  `Dose 2: n=44, tox=8, eff=20`) yields isotonically transformed toxicities
+  `3.6` and `10.4` (`(6 + 8) / (15 + 44) * 15` and `* 44`), confirming that
+  early-stopped/suspended arms remain included via **sample-size-weighted PAVA**
+  (`merit_weighted_isotonic_counts`, corresponding to
+  `stopped_arm_pooling="weighted_pava"`).
+
+`MERITInterims` accepts integer patient counts (either directly or from
+`merit_interim_looks`). An empty schedule disables that
 endpoint. Every interim must precede the final per-arm sample size.
 `boundaries(n)` returns integer toxicity stopping minima and efficacy stopping
 maxima, alongside flags indicating which endpoint is assessed. A toxicity
@@ -129,23 +146,18 @@ It supports different toxicity and efficacy monitoring schedules, but does not
 model pending outcomes or calendar-time accrual. Surviving arms continue to the
 original per-arm maximum; unused enrollment is not reallocated.
 
-The runner uses **unpooled arm-specific interim monitoring** and exposes an
-explicit caller-selectable `stopped_arm_pooling` option on
-`run_merit_trial`, `simulate_merit_interims`, and `merit_interim_sample_size`:
+The runner uses **unpooled arm-specific interim monitoring** and exposes
+`stopped_arm_pooling` on `run_merit_trial`, `simulate_merit_interims`, and
+`merit_interim_sample_size`:
 
-- `"exclude"` (default, backwards-compatible): applies final isotonic pooling
-  to surviving arms only; all survivors have the same final sample size and
-  stopped arms are excluded from both selection and pooling.
-- `"weighted_pava"`: keeps stopped arms permanently ineligible for selection
-  and freezes their post-stop potential outcomes, but includes every arm's
-  observed rate weighted by its actual enrolled sample size in final weighted
-  PAVA scaled to `patients_per_arm` (computed with exact integer ceil/floor
-  rational arithmetic at integer decision boundaries).
-
-Both policies are explicit Python conventions validated by exhaustive
-small-trial enumeration; the public sources do not establish the native app's
-treatment of stopped-arm data in subsequent pooling, so native interim parity
-remains unresolved.
+- `"weighted_pava"` (live V1.1.3.0 verified): keeps stopped arms permanently
+  ineligible for selection and freezes their post-stop potential outcomes, while
+  including every arm's observed rate weighted by its actual enrolled sample
+  size in final weighted PAVA scaled to `patients_per_arm` (computed with exact
+  integer ceil/floor rational arithmetic at integer decision boundaries).
+- `"exclude"` (default for backwards compatibility): applies final isotonic
+  pooling to surviving arms only; all survivors have the same final sample size
+  and stopped arms are excluded from both selection and pooling.
 
 ```python
 from mdanderson_stats import MERITDesign, MERITInterims, simulate_merit_interims
@@ -192,11 +204,12 @@ and unresolved native interim internals.
 
 ## Remaining coverage
 
-**Catalog status is partial.** Native stopped-arm pooling parity,
-fractional-look rounding, and current app source/default and published-version
-parity remain pending. [Interim sample-size search](merit-interim-search.md)
-calibrates maximum enrollment and final integer boundaries while supporting
-both explicit `stopped_arm_pooling="exclude"` and `"weighted_pava"` policies,
-and `merit_report` provides saved JSON and HTML protocol/scenario reports. The
-implementation is based on the public v2 manuscript and app help, with the
-differences described above.
+Fractional interim-look rounding (`math.ceil(n * fraction)` via
+`merit_interim_looks`) and unequal-arm/stopped-arm weighted PAVA
+(`merit_weighted_isotonic_counts` / `stopped_arm_pooling="weighted_pava"`) are
+now verified against live MERIT V1.1.3.0 (PID 1126).
+[Interim sample-size search](merit-interim-search.md) calibrates maximum
+enrollment and final integer boundaries while supporting both
+`stopped_arm_pooling="weighted_pava"` and `"exclude"`, and `merit_report`
+provides saved JSON and HTML protocol/scenario reports. Exact native RNG stream
+parity and Word/Excel report template formatting are outside Python scope.

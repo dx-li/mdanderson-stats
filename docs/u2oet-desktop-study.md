@@ -1,25 +1,53 @@
 # U2OET 1.8 desktop inputs, section 4.3 histograms, OC batches and reports
 
 `mdanderson_stats.u2oet_desktop_study` and `mdanderson_stats.u2oet_report`
-provide source-backed desktop file parsers, exact guide section 4.3 100-bin
-posterior histogram export, mergeable multi-batch operating-characteristic (OC)
+provide verified desktop file parsers, exact native prior-vector mapping,
+split-cohort and `MakeFinalDecision` rules, section 4.3 100-bin posterior
+histogram export, mergeable multi-batch operating-characteristic (OC)
 simulation jobs, and captured-input JSON/HTML study reports.
 
-Entry 77 remains **partial** because two native executable contracts cannot be
-verified without executing `U2OET.exe`:
+## Verified native `U2OET.exe` v1.8 contracts
 
-1. **Native prior-vector ordering:** `U2OET_PriorMeans.txt` and
-   `U2OET_PriorStdDeviations.txt` store raw numerical vectors whose coordinate
-   permutation depends on `ModelType` (and in the archive, `PriorStdDeviations`
-   contains 35 entries regardless of model dimension). The desktop parsers
-   retain those files only as opaque unmapped metadata (`raw_native_prior_means`,
-   `raw_native_prior_sds`) and never silently map them into Python coordinates.
-   Fitting and simulation require explicit `prior_mean` and `prior_sd` arrays in
-   `u2oet_parameter_names(LE, LT, model=...)[:-1]` order.
-2. **Native `MakeFinalDecision` eligibility:** The exact final-selection
-   eligibility and follow-up convention inside `U2OET.exe` has not been
-   verified. Python OC jobs require an explicit `final_scope` policy
-   (`"acceptable"` or `"tried"`).
+Direct execution of the official `U2OET.exe` v1.8 binary (archive SHA-256
+`b40a200f9e93aadbf8b247251a7e548ed6f8fb59a6157a7bafcd819a3c11ec9c`) under
+Docker+Wine (`scottyhardy/docker-wine:latest`, `linux/amd64`, `WINEARCH=win32`)
+verified the remaining executable contracts (captured in
+`tests/fixtures/u2oet-native-reference.json`):
+
+1. **Exact native prior-vector ordering (`U2OET_PriorMeans.txt` /
+   `U2OET_PriorStdDeviations.txt`):** Recovered live via menu option 4 across
+   all eight bundled example folders covering all four `ModelType`s (`PDS=4`,
+   `CMI=12`, `PDS+CMI=7`, `GAO=2`). Exposed via `u2oet_native_parameter_names`,
+   `map_u2oet_native_priors`, and `unmap_u2oet_native_priors`. For `PDS`,
+   `CMI`, and `PDS+CMI`, `read_u2oet_desktop_bundle` automatically maps native
+   prior files into `u2oet_parameter_names[:-1]` order by default (pass
+   `map_native_priors=False` to disable, or supply explicit overrides); trailing
+   padding in `U2OET_PriorStdDeviations.txt` (35 entries in archive) is ignored
+   past the active model dimension, matching `U2OET.exe`. On `Model_PDS/2E_2T`
+   `Example_Data_2E_2T.txt` (60 patients), Python `u2oet_probabilities` matches
+   `U2OET.exe`'s live `LogLikelihoodAtMean` (`-78.0641`), `LogPriorAtMean`
+   (`-58.6709`), and top-3 utility-proportional randomization weights
+   (`0.32929`, `0.34168`, `0.32903`).
+2. **Exact split-cohort state replay (`CohortSize_First`,
+   `CohortSize_NewDose`, `CohortSize_OldDose`):** Implemented in
+   `u2oet_native_cohort_state` and wired into `u2oet_next_patient`,
+   `simulate_u2oet_trial`, and `simulate_u2oet_desktop`. Replays the 1-based
+   first-patient index per dose pair and trailing run length to reproduce
+   `CTBOO_Selector::InitializeFromCurrentTreatments`.
+3. **Exact `MakeFinalDecision` eligibility (`final_scope="native"`):** After
+   complete follow-up (`max_outcome_time`), `U2OET.exe` retains the interim
+   no-skip envelope `[0..min(max_tried_1+1, M1-1)] x [0..min(max_tried_2+1, M2-1)]`
+   without restricting to `treated > 0` and picks the highest posterior mean
+   utility among acceptable pairs.
+4. **Acceptability profiles (`safe` vs `legacy_1_8`):** `u2oet_native_acceptability`
+   exposes both `"safe"` (pure posterior equations (6)-(7) + no-skip envelope)
+   and `"legacy_1_8"` (verified `U2OET.exe` v1.8 observed-event gates, lower-dose
+   toxicity propagation, downward inefficacy propagation, optional `-3`/`-4`
+   utility filters, and lowest-dose `D(1,1)` restoration when `total_bad_tox < 3`).
+5. **Section 4.3 histogram conventions:** Live `PiE_PiT_U_D5_P60.txt` confirmed
+   that `U2OET.exe` rounds to nearest integer clamped to `0..99` and zero-pads
+   `PE`/`PT` to 4 levels; Python's `u2oet_posterior_histograms` retains the
+   guide's lower-edge `[0,1),...,[99,100]` binning over exact configured levels.
 
 ## Parsing official U2OET desktop files
 
@@ -79,18 +107,21 @@ moments, stream segments, and a canonical configuration SHA-256 digest.
 - `batch.to_json()`, `read_u2oet_desktop_batch(text)`, and `batch.to_csv()`
   provide portable job persistence and tabular summaries with Monte Carlo
   standard errors.
-- Requires explicit Python-ordered `prior_mean` and `prior_sd`, a PDS/CMI/PDS+CMI
-  model, and an unambiguous `fixed_cohort_size`. Unequal split cohort sizes are
-  rejected because their native executable semantics are unverified.
+- Supports both fixed `CohortSize` and unequal split cohort sizes
+  `(CohortSize_First, CohortSize_NewDose, CohortSize_OldDose)` via the verified
+  native state replay, plus `final_scope="native"` (alongside `"acceptable"` and
+  `"tried"`) for PDS/CMI/PDS+CMI models using either auto-mapped native priors
+  or explicit Python-ordered prior overrides.
 
 ## Saved JSON and self-contained HTML study reports
 
 `u2oet_study_report_json(study, ...)` and `u2oet_study_report_html(study, ...)`
 assemble a captured-input study report combining configuration, patient
 accounting, optional posterior and assignment decisions, multi-batch or
-replicate OC summaries, and section 4.3 histogram inventories. Every report
-explicitly records that native prior-vector ordering and `MakeFinalDecision`
-eligibility remain unverified without executing `U2OET.exe`.
+replicate OC summaries, and section 4.3 histogram inventories. Reports record
+the verified `U2OET.exe` v1.8 contract provenance while keeping
+`native_rng_or_report_byte_identity: false` and `clinical_validation: false`
+explicit.
 
 See [`examples/u2oet_desktop_study.py`](../examples/u2oet_desktop_study.py) for
 a self-contained runnable workflow.

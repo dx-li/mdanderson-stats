@@ -30,6 +30,7 @@ class BOINCombinationSimulation:
     titration_patients: NDArray[np.int64]
     titration_endpoint: NDArray[np.int64]
     titration_end_reason: tuple[str, ...]
+    titration_moderate_toxicities: NDArray[np.int64]
 
 
 def _pair(value: object, name: str, rows: int, columns: int) -> Pair:
@@ -57,16 +58,25 @@ def simulate_boin_combination(
     trials: int = 1000,
     start_dose: Sequence[int] = (1, 1),
     titration: bool = False,
+    titration_cap: int | None = None,
+    moderate_toxicity: ArrayLike | None = None,
+    bound_mtd: bool = False,
     rng: int | np.random.Generator | None = None,
 ) -> BOINCombinationSimulation:
-    """Simulate BOIN combination trials, optionally using CRAN's titration prelude.
+    """Simulate BOIN combination trials, optionally using accelerated titration.
 
     With ``titration=True`` and cohorts larger than one, the trial starts with
     one patient at each visited cell. It moves one row or column upward with
-    equal probability when both moves are available, and stops titrating at
-    the first DLT or the upper-right cell. The first ordinary cohort tops the
-    titration endpoint up to ``cohort_size``; ``cohorts`` still counts ordinary
-    cohorts. Cohort size one disables titration, matching the CRAN simulator.
+    equal probability when both moves are available, and stops titrating at:
+    (i) the first DLT, (ii) the second moderate (grade 2) toxicity when
+    ``moderate_toxicity`` is supplied, (iii) reaching ``titration_cap`` dose
+    escalations, or (iv) the upper-right cell. ``moderate_toxicity`` gives
+    unconditional grade-2 probabilities mutually exclusive with DLTs
+    (``0 <= moderate_toxicity <= 1 - true_toxicity``). The first ordinary
+    cohort tops the titration endpoint up to ``cohort_size``; ``cohorts``
+    still counts ordinary cohorts. Cohort size one disables titration,
+    matching the CRAN simulator. ``bound_mtd=True`` requires the selected
+    MTD's isotonic estimate to be at or below the de-escalation boundary.
     """
     if not isinstance(design, BOINCombDesign):
         raise ValueError("design must be a BOINCombDesign")
@@ -90,16 +100,45 @@ def simulate_boin_combination(
     ncohort, size, repetitions = (int(value) for value in settings)
     if not isinstance(titration, (bool, np.bool_)):
         raise ValueError("titration must be boolean")
+    if not isinstance(bound_mtd, (bool, np.bool_)):
+        raise ValueError("bound_mtd must be boolean")
+    bound = bool(bound_mtd)
+    if design.three_plus_three_run_in and bool(titration):
+        raise ValueError("titration and three_plus_three_run_in cannot both be enabled")
+    if not titration and (titration_cap is not None or moderate_toxicity is not None):
+        raise ValueError("titration options require titration=True")
+    cap: int | None = None
+    if titration_cap is not None:
+        if isinstance(titration_cap, (bool, np.bool_)) or not isinstance(
+            titration_cap, (int, np.integer)
+        ):
+            raise ValueError("titration_cap must be a positive integer")
+        cap = int(titration_cap)
+        if cap < 1:
+            raise ValueError("titration_cap must be a positive integer")
+    moderate: FloatArray | None = None
+    if moderate_toxicity is not None:
+        raw_moderate = np.asarray(moderate_toxicity)
+        if np.iscomplexobj(raw_moderate) or raw_moderate.dtype.kind == "b":
+            raise ValueError("moderate_toxicity must be a real-valued probability matrix")
+        moderate = finite(raw_moderate, "moderate_toxicity")
+        if moderate.shape != probability.shape or np.any(
+            (moderate < 0) | (moderate + probability > 1)
+        ):
+            raise ValueError(
+                "moderate_toxicity must match true_toxicity and satisfy 0 <= grade2 <= 1 - DLT"
+            )
     use_titration = bool(titration) and size > 1
     start = _pair(start_dose, "start_dose", *probability.shape)
+    max_escalations = probability.shape[0] - start[0] + probability.shape[1] - start[1]
     extra_staircase = (
-        probability.shape[0] - start[0] + probability.shape[1] - start[1] if use_titration else 0
+        (min(cap, max_escalations) if cap is not None else max_escalations) if use_titration else 0
     )
     if ncohort * size + extra_staircase > 1000:
         raise ValueError("the trial may enroll at most 1000 patients")
     if repetitions > 1_000_000 or repetitions * probability.size > 2_000_000:
         raise ValueError("require at most 1000000 trials and 2000000 trial-dose cells")
-    estimated_bytes = repetitions * (64 * probability.size + 768)
+    estimated_bytes = repetitions * (72 * probability.size + 768)
     if estimated_bytes > 128 * 1024 * 1024:
         raise ValueError("simulation retained and working arrays exceed the 128 MiB budget")
     generator = np.random.default_rng(rng)
@@ -111,26 +150,43 @@ def simulate_boin_combination(
     reasons = np.full(repetitions, "max_cohorts", dtype="U32")
     current = [start] * repetitions
     titration_patients = np.zeros_like(patients)
+    titration_moderate = np.zeros_like(patients)
     titration_endpoint = np.zeros((repetitions, 2), dtype=np.int64)
     default_titration_reason = (
         "cohort_size_one" if bool(titration) and size == 1 else "not_requested"
     )
-    titration_reasons = np.full(repetitions, default_titration_reason, dtype="U16")
+    titration_reasons = np.full(repetitions, default_titration_reason, dtype="U32")
     if use_titration:
         for trial_index in range(repetitions):
             dose = start
+            escalations = 0
+            moderate_total = 0
             while True:
                 i, j = dose[0] - 1, dose[1] - 1
-                event = int(generator.binomial(1, probability[i, j]))
+                if moderate is None:
+                    event = int(generator.binomial(1, probability[i, j]))
+                    mod_event = 0
+                else:
+                    outcome = float(generator.random())
+                    event = int(outcome < probability[i, j])
+                    mod_event = int(not event and outcome < probability[i, j] + moderate[i, j])
                 patients[trial_index, i, j] += 1
                 toxicities[trial_index, i, j] += event
                 titration_patients[trial_index, i, j] += 1
+                titration_moderate[trial_index, i, j] += mod_event
+                moderate_total += mod_event
                 titration_endpoint[trial_index] = dose
                 if event:
                     titration_reasons[trial_index] = "first_dlt"
                     break
+                if moderate_total >= 2:
+                    titration_reasons[trial_index] = "second_moderate_toxicity"
+                    break
                 if i == shape[0] - 1 and j == shape[1] - 1:
                     titration_reasons[trial_index] = "upper_right"
+                    break
+                if cap is not None and escalations >= cap:
+                    titration_reasons[trial_index] = "titration_cap"
                     break
                 if i < shape[0] - 1 and j < shape[1] - 1:
                     if generator.integers(2) == 0:
@@ -141,10 +197,11 @@ def simulate_boin_combination(
                     dose = (dose[0], dose[1] + 1)
                 else:
                     dose = (dose[0] + 1, dose[1])
+                escalations += 1
             current[trial_index] = dose
     active = np.ones(repetitions, dtype=bool)
     max_n = ncohort * size + extra_staircase
-    _, escalate_max, deescalate_min, eliminate_min, lowest_stop_min = design._base._boundary_arrays(
+    _, escalate_max, deescalate_min, eliminate_min, lowest_stop_min = design._boundary_arrays(
         max(1, max_n)
     )
     rows_n, cols_n = shape
@@ -319,6 +376,10 @@ def simulate_boin_combination(
             n_float = n_mat.astype(np.float64)
             fitted = _biviso((y_mat + 0.05) / (n_float + 0.1), n_float + 0.1)
             ranked_fit = fitted + tie_offset
+            if bound:
+                admissible &= ranked_fit <= design.deescalation_boundary
+                if not np.any(admissible):
+                    continue
             rank = np.where(admissible, np.abs(ranked_fit - target_val), np.inf)
             col, row = np.unravel_index(np.argmin(rank.T), rank.T.shape)
             selected[final_index] = (int(row + 1), int(col + 1))
@@ -327,6 +388,7 @@ def simulate_boin_combination(
             patients[final_index],
             toxicities[final_index],
             eliminated=eliminated[final_index],
+            bound_mtd=bound,
             round_selection=False,
         )
         if result.dose is not None:
@@ -347,4 +409,5 @@ def simulate_boin_combination(
         _owned(titration_patients),
         _owned(titration_endpoint),
         tuple(str(reason) for reason in titration_reasons),
+        _owned(titration_moderate),
     )

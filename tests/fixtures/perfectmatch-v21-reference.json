@@ -1,0 +1,19 @@
+{
+  "source": "MD Anderson PerfectMatch 2.1 (Help.pdf, PerfectMatch.exe disassembly, and bundled Data/ schemas)",
+  "notes": "Synthetic bounded verification fixture for PDNN v2.1 .pdn and PDNN.log contracts; no Affymetrix data redistributed.",
+  "help_pdf_log_example": {
+    "log_nonspecific_amount": 8.539874,
+    "expected_cross_hyb_const": 5114.7,
+    "log_background": 5.260982,
+    "expected_background": 192.671
+  },
+  "synthetic_v21_case": {
+    "specific_stacking_uniform": 0.1,
+    "nonspecific_stacking_uniform": 0.15,
+    "specific_weight_uniform": 0.05,
+    "nonspecific_weight_uniform": 0.05,
+    "log_nonspecific_amount": 6.0,
+    "log_background": 4.0,
+    "true_ln_n": [7.5, 9.0]
+  }
+}

@@ -66,3 +66,37 @@ def test_inadmissible_upper_current_dose_deescalates_to_admissible_lower_dose() 
 
     assert decision.action == "deescalate"
     assert decision.next_dose == 1
+
+
+def test_three_plus_three_run_in_simulation_matches_live_v2_2_0_0_scenarios() -> None:
+    # Live V2.2.0.0 Simulation verification (ncohort=3, stop=9, ntrial=1000,
+    # DLT=[1e-4, 1/3, 1/3, 1/3, 1/3]):
+    # - Scenario 1 (low eff): D1 shifts 5.1 -> 3.8, D3 shifts 0.9 -> 2.2, D2 stays 3.0.
+    # - Scenario 3 (high eff at D2 only): D1 shifts 5.1 -> 3.8, D2 shifts 3.9 -> 5.2.
+    def indep_grid(p_t: list[float], p_e: list[float]) -> np.ndarray:
+        return np.array(
+            [[(1.0 - t) * e, (1.0 - t) * (1.0 - e), t * e, t * (1.0 - e)] for t, e in zip(p_t, p_e)]
+        )
+
+    p_t = [1e-4, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
+    scen1 = indep_grid(p_t, [1e-4, 1e-4, 1e-4, 1e-4, 1e-4])
+    scen3 = indep_grid(p_t, [1e-4, 1.0 - 1e-4, 1e-4, 1e-4, 1e-4])
+
+    plain = BOIN12Design(0.25, 0.25, early_stop_patients=9, three_plus_three_run_in=False)
+    run_in = BOIN12Design(0.25, 0.25, early_stop_patients=9, three_plus_three_run_in=True)
+
+    s1_off = simulate_boin12(plain, scen1, cohorts=3, cohort_size=3, trials=1000, rng=148)
+    s1_on = simulate_boin12(run_in, scen1, cohorts=3, cohort_size=3, trials=1000, rng=148)
+    m1_off = s1_off.patients.mean(axis=0)
+    m1_on = s1_on.patients.mean(axis=0)
+    # Exact analytical expectations: off=[5.111, 3.0, 0.889], on=[3.778, 3.0, 2.222].
+    np.testing.assert_allclose(m1_off[:3], [5.11, 3.0, 0.89], atol=0.15)
+    np.testing.assert_allclose(m1_on[:3], [3.78, 3.0, 2.22], atol=0.15)
+
+    s3_off = simulate_boin12(plain, scen3, cohorts=3, cohort_size=3, trials=1000, rng=148)
+    s3_on = simulate_boin12(run_in, scen3, cohorts=3, cohort_size=3, trials=1000, rng=148)
+    m3_off = s3_off.patients.mean(axis=0)
+    m3_on = s3_on.patients.mean(axis=0)
+    # Exact analytical expectations: off=[5.111, 3.889, 0.0], on=[3.778, 5.222, 0.0].
+    np.testing.assert_allclose(m3_off[:3], [5.11, 3.89, 0.0], atol=0.15)
+    np.testing.assert_allclose(m3_on[:3], [3.78, 5.22, 0.0], atol=0.15)

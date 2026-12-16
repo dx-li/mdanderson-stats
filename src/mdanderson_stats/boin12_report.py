@@ -145,6 +145,7 @@ class BOIN12Report:
             ("Exploration patients", d.exploration_patients),
             ("Stay patients", d.stay_patients),
             ("Early stop patients", d.early_stop_patients),
+            ("3+3 run-in", "Yes" if d.three_plus_three_run_in else "No"),
             ("BOIN escalation boundary", d._boin.escalation_boundary),
             ("BOIN de-escalation boundary", d._boin.deescalation_boundary),
             ("Cohorts", self.cohorts),
@@ -236,8 +237,7 @@ class BOIN12Report:
             "section{border-top:2px solid #ddd;margin-top:2em}</style></head><body>"
             "<h1>BOIN12 simulation report</h1>"
             "<p>This report records the Python design and simulation inputs. "
-            "It is not a claim of native report, random-stream, or unresolved "
-            "3+3 run-in precedence parity.</p>"
+            "It is not a claim of native report or random-stream parity.</p>"
             f"<p>{escape(stage_note)}</p><table><caption>Design and simulation settings</caption>"
             f"<tbody>{settings_html}</tbody></table>{''.join(sections)}"
             "<p>Selection index zero denotes no selected dose. Frequencies use all trials; "
@@ -322,6 +322,8 @@ def boin12_report(
         raise ValueError("design.utilities must contain four real utility scores")
     for index, value in enumerate(design.utilities):
         scalar(value, f"design.utilities[{index}]")
+    if not isinstance(design.three_plus_three_run_in, (bool, np.bool_)):
+        raise ValueError("design.three_plus_three_run_in must be boolean")
     snapshot = BOIN12Design(
         toxicity_limit=design.toxicity_limit,
         efficacy_limit=design.efficacy_limit,
@@ -336,6 +338,7 @@ def boin12_report(
         exploration_patients=design.exploration_patients,
         stay_patients=design.stay_patients,
         early_stop_patients=design.early_stop_patients,
+        three_plus_three_run_in=bool(design.three_plus_three_run_in),
     )
     if not isinstance(design._boin, BOINDesign):
         raise ValueError("design contains inconsistent BOIN movement boundaries")

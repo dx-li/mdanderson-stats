@@ -203,20 +203,35 @@ cells, all 120 live default escalation/de-escalation cells and safety thresholds
 an independent direct finite-sum prior calculation, extreme ESS/log probabilities,
 reduction to ordinary BOIN at ESS zero, and prior-independent safety stopping.
 
-**Catalog status remains partial.** Final MTD estimation now supports unborrowed,
-original-ESS and robust-effective-ESS rates, explicit isotonic weights,
-candidate eligibility, ties and optional final bounds. Bounded serial simulation
-reuses the conduct engine and reports selection, allocation and event summaries
-with Monte Carlo uncertainty. The
-[captured-input reporting workflow](iboin-report.md) now saves complete settings,
-exact trial seeds and operating characteristics as HTML and replayable
-JSON. Native isotonic defaults, some final-selection conventions and native
-report parity remain unverified.
+### Live-verified V1.6.3.0 `Select MTD` rules
 
-The official [final-selection help](https://biostatistics.mdanderson.org/shinyapps/iBOIN/iBOINprior_for_MTD.pdf)
-specifies isotonic regression of `y/n` without prior borrowing, or
-`(y + prior_ess*skeleton)/(n + prior_ess)` with borrowing. It does not specify
-the isotonic weights or tie handling. These differ from ordinary BOIN's
-posterior-mean estimates, so the BOIN selector is not silently substituted.
-The [selection source audit](../research/iboin-selection-audit.md) records
-the verified equations and unresolved conventions.
+Direct live probing of the MD Anderson iBOIN Shiny app (V1.6.3.0, PID 1040,
+verified December 16, 2026) resolved all final-selection conventions:
+
+- **Posterior**: `Beta(p0_j * n0_j + 0.05 + y_j, (1 - p0_j) * n0_j + 0.05 + n_j - y_j)`
+  when historical prior borrowing is enabled, and `Beta(0.05 + y_j, 0.05 + n_j - y_j)`
+  when disabled (`n0_j = 0`).
+- **Isotonic weights**: inverse posterior variance
+  `w_j = 1 / Var(Beta(alpha_j, beta_j)) = (alpha_j + beta_j)^2 * (alpha_j + beta_j + 1) / (alpha_j * beta_j)`,
+  uniquely verified on `phi=0.3`, `skeleton=[0.1, 0.3, 0.5]`, `prior_ess=[1, 10, 1]`,
+  `n=[3, 3, 3]` (`y=[2, 0, 3]` gives `[0.29, 0.29, 0.87]`, MTD 2; `y=[3, 0, 3]`
+  gives `[0.38, 0.38, 0.87]`, no MTD).
+- **Tie breaking**: standard BOIN `1e-10 * j` perturbation — equal estimates strictly
+  below `target` select the highest tied dose, equal estimates at or above `target`
+  select the lowest tied dose, and symmetric ties around `target` select the lower
+  (safer) dose.
+- **Robust prior invariance**: `robust_prior=True` changes conduct boundaries for
+  higher doses but does **not** alter `Select MTD` estimates, 95% intervals, or the
+  selected MTD (which always use original `prior_ess` when borrowing is enabled).
+- **`boundMTD`**: when enabled (`bound_mtd=True` / `enforce_deescalation_boundary=True`),
+  eligible doses are restricted to `p_hat <= deescalation_boundary` (standard BOIN
+  `lambda_d`), selecting no MTD when all doses exceed the bound.
+
+`select_iboin_mtd_native` and the default arguments of `select_iboin_mtd`
+implement these live-verified V1.6.3.0 rules directly while preserving backwards
+compatibility for explicit legacy policy arguments (`prior_mode`,
+`isotonic_weights`, `tie_policy`). Bounded serial simulation reuses the conduct
+engine and reports selection, allocation and event summaries with Monte Carlo
+uncertainty, and the [captured-input reporting workflow](iboin-report.md) saves
+complete settings, exact trial seeds and operating characteristics as HTML and
+replayable JSON.

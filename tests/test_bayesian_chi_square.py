@@ -6,7 +6,11 @@ from mdanderson_stats import (
     bayesian_chi_square_cdf,
     exponential_bayesian_gof,
 )
-from mdanderson_stats.bayesian_chi_square import bayesian_chi_square_discrete_cdf
+from mdanderson_stats.bayesian_chi_square import (
+    bayesian_chi_square_censored_cdf,
+    bayesian_chi_square_discrete_cdf,
+    bcstte_rychlik_bound,
+)
 
 
 def test_bin_endpoints_direct_pearson_statistics_and_reference_summaries():
@@ -188,3 +192,52 @@ def test_exponential_diagnostic_budget_rejected_before_random_draws():
             rng=rng1,
         )
     assert rng1.random() == rng2.random()
+
+
+def test_censored_cdf_randomizes_only_right_censored_points_and_matches_native_binning():
+    # 3 exact events below 0.5 and 1 right-censored point above 0.5 -> always (3, 1), X^2 = 1.0
+    cdf = np.tile(np.array([0.05, 0.10, 0.20, 0.90]), (64, 1))
+    event = np.array([True, True, True, False])
+    diag = bayesian_chi_square_censored_cdf(
+        cdf, event, bins=2, rng=101, bin_convention="lower_inclusive"
+    )
+    np.testing.assert_array_equal(diag.bin_counts, np.tile([3, 1], (64, 1)))
+    np.testing.assert_allclose(diag.statistic, np.ones(64))
+
+    # Right-censored point at F=0.0 spans [0, 1] uniformly across the 2 bins.
+    cdf2 = np.tile(np.array([0.10, 0.90, 0.0, 0.0]), (4000, 1))
+    ev2 = np.array([True, True, False, False])
+    diag2 = bayesian_chi_square_censored_cdf(cdf2, ev2, bins=2, rng=202)
+    # Two fixed points give (1, 1); two uniform censors add Binomial(2, 0.5) to bin 0.
+    np.testing.assert_allclose(diag2.bin_counts.mean(axis=0), [2.0, 2.0], atol=0.06)
+
+    # Lower-inclusive boundary differs from upper-inclusive at exact bin edge 0.5.
+    edge_cdf = np.array([[0.5, 0.5, 0.5, 1.0]])
+    upper = bayesian_chi_square_cdf(edge_cdf, bins=2, bin_convention="upper_inclusive")
+    lower = bayesian_chi_square_cdf(edge_cdf, bins=2, bin_convention="lower_inclusive")
+    np.testing.assert_array_equal(upper.bin_counts, [[3, 1]])
+    np.testing.assert_array_equal(lower.bin_counts, [[0, 4]])
+
+
+def test_bcstte_rychlik_bound_exact_and_native_indexing():
+    # Verify exact BCSTTE.exe binary formula across J = 99, 100, 101, 1000
+    for j_count, df, q95, expected_native in [
+        (99, 1, 4.0, 0.750754),
+        (100, 1, 4.0, 0.758338),
+        (101, 1, 4.0, 0.765921),
+        (1000, 4, 9.75, 0.879533),
+        (1000, 4, 37.5833, 2.6779e-6),
+    ]:
+        stats_arr = np.full(j_count, q95, dtype=float)
+        bound = bcstte_rychlik_bound(stats_arr, df, quantile=0.95, native_indexing=True)
+        assert bound.order_statistic == pytest.approx(q95)
+        assert bound.p_value_bound == pytest.approx(expected_native, rel=1e-4)
+
+    # Exact 1-based rank works even for small J = 5, while native indexing rejects k == J.
+    small = np.array([0.2, 0.5, 1.0, 2.0, 4.0])
+    exact_small = bcstte_rychlik_bound(small, 1, quantile=0.95, native_indexing=False)
+    assert exact_small.rank == 5
+    assert exact_small.sample_index == 4
+    assert exact_small.order_statistic == 4.0
+    with pytest.raises(ValueError, match="native BCSTTE indexing"):
+        bcstte_rychlik_bound(small, 1, quantile=0.95, native_indexing=True)

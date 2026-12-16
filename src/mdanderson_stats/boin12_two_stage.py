@@ -134,6 +134,8 @@ def _stage1_decision(
         if rate >= design._boin.deescalation_boundary
         else 0
     )
+    if design.three_plus_three_run_in and n[index] == 3 and t[index] == 1:
+        move = 0
     next_index = max(0, min(index + move, n.size - 1))
     if updated[next_index]:
         if move < 0:

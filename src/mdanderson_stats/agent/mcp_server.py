@@ -8,6 +8,7 @@ formal verification manifests.
 
 from __future__ import annotations
 
+import importlib.metadata
 import io
 import json
 import re
@@ -29,8 +30,16 @@ from mdanderson_stats.agent.registry import (
     search_catalog,
 )
 
+
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("mdanderson-stats")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.2.0"
+
+
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO: dict[str, str] = {"name": "mdanderson-stats", "version": "0.1.0"}
+SERVER_INFO: dict[str, str] = {"name": "mdanderson-stats", "version": _package_version()}
 SERVER_CAPABILITIES: dict[str, dict[str, Any]] = {
     "tools": {},
     "resources": {},

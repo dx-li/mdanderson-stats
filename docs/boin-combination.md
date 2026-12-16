@@ -30,7 +30,11 @@ with at most 1000 total patients;
 toxicity is assumed nondecreasing with either drug's dose.
 
 The current dose's observed DLT count is compared with the ordinary BOIN
-integer boundaries. Escalation and de-escalation change one drug by one level.
+integer boundaries. Setting `three_plus_three_run_in=True` on `BOINCombDesign`
+(available only when `target=0.25`, per BOINComb V2.6.4.0 Guide Remarks 3)
+imposes the 3+3 decision rules when 3 or 6 patients have been treated at the
+current dose (escalate at 0/3, 0/6, or 1/6; stay at 1/3; de-escalate at >=2/3
+or >=2/6). Escalation and de-escalation change one drug by one level.
 Eligible neighbors are ranked by posterior probability between the BOIN
 escalation and de-escalation boundaries, using a Beta(.5,.5) prior and the
 original `.0005 * patients` adjustment. Supply a NumPy generator or seed for
@@ -113,8 +117,13 @@ R and NumPy use different random streams; equal seed values do not imply equal
 trial histories.
 
 [Accelerated titration](boin-combination-titration.md) is available with
-`titration=True`. It follows the CRAN single-patient staircase and fills its
-endpoint to the ordinary cohort size before continuing BOIN decisions.
+`titration=True`, optionally bounded by `titration_cap` (maximum single-patient
+dose escalations) and `moderate_toxicity` (unconditional grade-2 toxicity
+probabilities stopping titration on the second moderate-toxicity event, per
+BOINComb V2.6.4.0 Guide Remarks 2). It fills its endpoint to the ordinary cohort
+size before continuing BOIN decisions. `bound_mtd=True` constrains final MTD
+selection to isotonic estimates at or below the de-escalation boundary (Guide
+Remarks 5 / Safety help).
 
 The simulator follows `get.oc.comb()`'s unrounded final selection, omits the
 interactive helper's empirical escalation blockers, and stops at the enrollment
@@ -176,7 +185,9 @@ json_text = report.to_json()
 
 ## Scope
 
-App-specific titration caps, moderate-toxicity stopping during titration,
-the app's 3+3 run-in, and native Shiny template/RNG parity remain outside this API.
-These are tracked as outstanding coverage rather than inferred from the
-ordinary combination movement rule.
+BOINComb V2.6.4.0 single-MTD conduct, 3+3 run-in (`target=0.25`), accelerated
+titration with escalation caps and second-grade-2 stopping, `bound_mtd`
+selection, waterfall contour planning/simulation, enumerated desirability
+tables, and JSON/HTML protocol/OC reports are all implemented. Native Shiny
+Word/Chinese document templates, Shiny R RNG stream identity, and waterfall
+titration caps/grade-2 stopping remain outside this API.
