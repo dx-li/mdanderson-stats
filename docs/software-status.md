@@ -10,9 +10,9 @@ links current scope and each remaining statistical contract.
 
 | Status | Entries | Meaning |
 | --- | ---: | --- |
-| Implemented | 101 | The cataloged scope is implemented and has recorded numerical validation. |
-| Partial | 31 | Documented Python methods are available; some methods or workflows remain open. |
-| Pending | 6 | No implementation is yet recorded. |
+| Implemented | 108 | The cataloged scope is implemented and has recorded numerical validation. |
+| Partial | 26 | Documented Python methods are available; some methods or workflows remain open. |
+| Pending | 4 | No implementation is yet recorded. |
 
 These are software-entry counts, not a percentage of remaining engineering work.
 Implemented entries provide usable Python workflows and recorded validation;
@@ -32,9 +32,9 @@ some legacy adaptations retain commercial-use restrictions.
 | Program | Source entry | Python documentation |
 | --- | --- | --- |
 | BMA CRM | [desktop #81](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/81) | [Guide](bmacrm.md) |
-| CRM Suite | [desktop #132](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/132) | [Guide](crm-conduct.md), [desktop workflow](crm-desktop.md) |
+| CRM Suite | [desktop #132](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/132) | [Guide](crm-conduct.md), [desktop workflow](crm-desktop.md), [desktop conduct](crm-desktop-conduct.md) |
 | Dose Schedule Finder | [desktop #75](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/75) | [Model](dose-schedule.md), [desktop workflow](dose-schedule-desktop.md) |
-| ToxFinder | [desktop #14](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/14) | [Guide](toxfinder.md); [prior elicitation](toxfinder-prior-elicitation.md); [native workflow](toxfinder-native-workflow.md) |
+| ToxFinder | [desktop #14](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/14) | [Guide](toxfinder.md); [prior elicitation](toxfinder-prior-elicitation.md); [native workflow](toxfinder-native-workflow.md); [saved study](toxfinder-saved-study.md) |
 | Adaptive Randomization | [desktop #62](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/62) | [Posterior](arand.md), [calendar](arand-calendar.md), [simulation](arand-simulation.md), [native controller/studies](arand-native-workflow.md) |
 | CONFINT | [desktop #64](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/64) | [Guide](confint.md) |
 | CID2BP | [desktop #38](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/38) | [Guide](cid2bp.md) |
@@ -131,59 +131,60 @@ some legacy adaptations retain commercial-use restrictions.
 | CI of Interaction Index | [desktop #65](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/65) | [Interaction indices](interaction-index.md); [Recovered studies](interaction-index-fixed-ray-study.md) |
 | EffTox | [desktop #2](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/2) | [Current workflow](efftox-desktop.md), [Guide](efftox.md), [native legacy fitter](efftox-native-contour.md), [trinary calibration](efftox-trinary-calibration.md) |
 | BOIN Design Desktop Program | [desktop #99](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/99) | [Guide](boin-desktop.md) |
-| Toxicity Probability Intervals | [desktop #72](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/72) | [Guide](mtpi.md) |
+| Toxicity Probability Intervals | [desktop #72](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/72) | [Guide](mtpi.md), [desktop workflow](mtpi-desktop.md) |
+| PRT | [desktop #69](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/69) | [Guide](prt.md), [calendar](prt-calendar.md), [simulation](prt-simulation.md) |
+| UAROET | [desktop #92](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/92) | [Guide](uaroet.md), [trial simulation](uaroet-trials.md), [desktop study](uaroet-desktop-study.md) |
+| KeyboardComb: the Keyboard Design for Drug Combination Trials | [online #121](https://biostatistics.mdanderson.org/shinyapps/KeyboardComb/) | [Guide](keyboard-combination.md), [protocol reports](keyboard-combination-report.md) |
+| Find optimal biological dose (OBD) for targeted and immune therapies | [online #142](https://biostatistics.mdanderson.org/shinyapps/UBOIN) | [Guide](uboin.md) |
+| Single arm phase II monitoring using Bayes factor with iMOM prior for binary outcome | [online #143](https://biostatistics.mdanderson.org/shinyapps/BFMonitor) | [Guide](bfmonitor.md) |
+| Two-arm BOP2: Bayesian Optimal Phase II two-arm Design | [online #150](https://biostatistics.mdanderson.org/shinyapps/rBOP2) | [Binary](rbop2-binary.md), [calibration](rbop2-calibration.md), [paired endpoints](rbop2-paired.md) |
+| CondiS: Imputation of Censored Lifetimes for Machine Learning-Based Survival Analysis | [online #157](https://biostatistics.mdanderson.org/shinyapps/CondiS/) | [Guide](condis.md), [curve comparison](condis-survival-comparison.md), [saved study](condis-study.md) |
 
 ## Partially implemented
 
 | Program | Source entry | Python documentation |
 | --- | --- | --- |
 | 1+2+3: to find the optimal biological dose for rare diseases | [online #172](https://biostatistics.mdanderson.org/shinyapps/1plus2plus3) | [Guide](rare-disease-123.md) |
+| A Bayesian Phase II Platform Trial Design for Drug Combinations | [online #140](https://biostatistics.mdanderson.org/shinyapps/ComPAS) | [Guide](compas.md) |
 | Bayesian Adaptive Randomization and Efficacy Monitoring with Posterior Probability | [online #130](https://biostatistics.mdanderson.org/shinyapps/BARPO/) | [Guide](barpo-reference.md) |
 | Bayesian Chi Square TTE fit | [desktop #66](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/66) | [Guide](bayesian-chi-square.md) |
 | Bayesian Effective Sample Size Calculator | [online #154](https://biostatistics.mdanderson.org/shinyapps/BayesESS) | [Guide](conjugate-ess.md) |
-| Bayesian hierarchical classification and information sharing for clinical trials with subgroups and binary outcomes | [online #153](https://biostatistics.mdanderson.org/shinyapps/BaCIS) | [Guide](bacis.md) |
-| Bayesian Model Averaging Continuous Reassessment Method | [online #133](https://biostatistics.mdanderson.org/shinyapps/BMACRM) | [Guide](bmacrm.md) |
+| Bayesian hierarchical classification and information sharing for clinical trials with subgroups and binary outcomes | [online #153](https://biostatistics.mdanderson.org/shinyapps/BaCIS) | [Guide](bacis.md), [plots](bacis-plot.md) |
+| Bayesian Model Averaging Continuous Reassessment Method | [online #133](https://biostatistics.mdanderson.org/shinyapps/BMACRM) | [Guide](bmacrm.md), [skeleton calibration](bmacrm-calibration.md) |
 | Bayesian Optimal Interval Design (BOIN) for Drug Combination Trials | [online #128](https://biostatistics.mdanderson.org/shinyapps/BOINComb/) | [Guide](boin-combination-source.md) |
 | Bayesian Optimal Interval Design with Informative Prior (iBOIN) for Phase I Clinical Trials | [online #145](https://biostatistics.mdanderson.org/shinyapps/iBOIN) | [Guide](iboin.md), [saved reports and replay](iboin-report.md) |
 | Bayesian Phase 2 Design with Delayed Outcomes | [online #141](https://biostatistics.mdanderson.org/shinyapps/Phase2Delay) | [Guide](phase2delay.md) |
 | bCRM | [desktop #15](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/15) | [Guide](bcrm.md) |
 | BOIN12: Bayesian Optimal Interval Phase I/II Trial Design for Utility-Based Dose Finding | [online #148](https://biostatistics.mdanderson.org/shinyapps/BOIN12) | [Guide](boin12.md) |
 | CiBolus | [desktop #86](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/86) | [Guide](cibolus.md), [Prior calibration](cibolus-calibration.md) |
-| CondiS: Imputation of Censored Lifetimes for Machine Learning-Based Survival Analysis | [online #157](https://biostatistics.mdanderson.org/shinyapps/CondiS/) | [Guide](condis.md), [curve comparison](condis-survival-comparison.md) |
-| Find optimal biological dose (OBD) for targeted and immune therapies | [online #142](https://biostatistics.mdanderson.org/shinyapps/UBOIN) | [Guide](uboin.md) |
-| KeyboardComb: the Keyboard Design for Drug Combination Trials | [online #121](https://biostatistics.mdanderson.org/shinyapps/KeyboardComb/) | [Guide](keyboard-combination.md) |
 | MDS-HOPE: An interactive risk assessment tool for patients treated with HMA | [online #171](https://biostatistics.mdanderson.org/shinyapps/MDS-HOPE/) | [Guide](mds-hope.md) |
 | MERIT: Multiple-dose Randomized Phase II Trial Design for Dose Optimization and Sample Size Determination | [online #160](https://biostatistics.mdanderson.org/shinyapps/MERIT/) | [Guide](merit.md) |
 | PerfectMatch | [desktop #7](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/7) | [Guide](perfectmatch.md) |
 | Platform Design of Bayesian Adaptive Randomization with Posterior Probability | [online #137](https://biostatistics.mdanderson.org/shinyapps/PLBARPO/) | [Control monitoring](plbarpo-control.md), [active allocation](plbarpo-allocation.md), [no-control trials](plbarpo-trials.md), [control trials](plbarpo-control-trials.md) |
+| Predicting survival for patients with malignant pleural effusions using the BLESS models | [online #149](https://biostatistics.mdanderson.org/shinyapps/BLESS) | [Guide](bless.md) |
 | Proportional density | [desktop #78](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/78) | [Guide](proportional-density.md) |
-| PRT | [desktop #69](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/69) | [Guide](prt.md) |
-| Single arm phase II monitoring using Bayes factor with iMOM prior for binary outcome | [online #143](https://biostatistics.mdanderson.org/shinyapps/BFMonitor) | [Guide](bfmonitor.md) |
+| RMC-COMPASS: Renal Medullary Carcinoma - Clinical and Outcomes Model for Prognostic Assessment and Survival Stratification | [online #174](https://biostatistics.mdanderson.org/shinyapps/RMC-COMPASS/) | [Rounded public model](rmc-compass.md) |
 | SurvivalContour: Show Survival Prediction in Contour Plot | [online #166](https://biostatistics.mdanderson.org/shinyapps/survivalContour/) | [Guide](survival-contour.md), [forest rank splits](random-survival-forest-logrankscore.md), [Brier splits](random-survival-forest-brier.md) |
 | SYNERGY | [desktop #18](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/18) | [Interaction indices](interaction-index.md); [parametric models](synergy-parametric.md); [semiparametric method](synergy-surface.md) |
 | Time-to-event Bayesian Optimal Interval (TITE-BOIN) Design for Phase I Clinical Trials | [online #129](https://biostatistics.mdanderson.org/shinyapps/TITE-BOIN/) | [Guide](tite-boin.md) |
 | TITE-BOIN12: extension of BOIN12 for late-onset toxicity and efficacy | [online #152](https://biostatistics.mdanderson.org/shinyapps/TITE-BOIN12) | [AL and final selection](tite-boin12.md); [BDA](tite-boin12-bda.md) |
-| Two-arm BOP2: Bayesian Optimal Phase II two-arm Design | [online #150](https://biostatistics.mdanderson.org/shinyapps/rBOP2) | [Guide](rbop2-binary.md) |
-| U2OET | [desktop #77](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/77) | [PDS/CMI and trials](u2oet.md), [GAO probabilities](u2oet-gao.md), [GAO trials](u2oet-gao-trials.md) |
-| UAROET | [desktop #92](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/92) | [Guide](uaroet.md), [trial simulation](uaroet-trials.md) |
-| WFMM | [desktop #70](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/70) | [Guide](wfmm.md) |
-
-| RMC-COMPASS: Renal Medullary Carcinoma - Clinical and Outcomes Model for Prognostic Assessment and Survival Stratification | [online #174](https://biostatistics.mdanderson.org/shinyapps/RMC-COMPASS/) | [Rounded public model](rmc-compass.md) |
+| U2OET | [desktop #77](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/77) | [PDS/CMI and trials](u2oet.md), [GAO probabilities](u2oet-gao.md), [GAO trials](u2oet-gao-trials.md), [desktop study](u2oet-desktop-study.md) |
+| WFMM | [desktop #70](https://biostatistics.mdanderson.org/SoftwareDownload/SingleSoftware/Index/70) | [Guide](wfmm.md), [studies](wfmm-studies.md), [files](wfmm-files.md), [prediction](wfmm-prediction.md), [custom transforms](wfmm-custom-transform.md) |
 
 ## Pending
 
 | Program | Source entry | Python documentation |
 | --- | --- | --- |
-| A Bayesian Phase II Platform Trial Design for Drug Combinations | [online #140](https://biostatistics.mdanderson.org/shinyapps/ComPAS) | See catalog feature and validation notes |
 | Bayesian Survival Function Posterior Estimates | [online #146](https://biostatistics.mdanderson.org/shinyapps/BayesianSurvival) | [Guide](bayesian-survival-source-status.md) |
 | K-COMPASS: Estimate systemic-therapy free survival following MDT for oligometastatic clear cell RCC | [online #169](https://biostatistics.mdanderson.org/shinyapps/K-COMPASS/) | See catalog feature and validation notes |
 | MDS-DPSS: An Interactive Dynamic Prognostic Scoring System Tool for MDS | [online #170](https://biostatistics.mdanderson.org/shinyapps/MDS-DPSS/) | See catalog feature and validation notes |
-| Predicting survival for patients with malignant pleural effusions using the BLESS models | [online #149](https://biostatistics.mdanderson.org/shinyapps/BLESS) | See catalog feature and validation notes |
 | Risk of CNS Metastasis in Clinically Localized Melanoma | [online #161](https://biostatistics.mdanderson.org/shinyapps/CNSRISK) | See catalog feature and validation notes |
 
-October 9 continuation: Multc Lean's recovered native model/default and saved-study
-workflow completes entry #12, with exact count estimates kept separate from
-legacy Monte Carlo duration/balk means. The audit records original control
-references and explicit numerical/CLR/RNG/layout differences. The snapshot is
-now 91 implemented, 41 partial and 6 pending; see the
-[current continuation record](../research/source-recovery-2026-10-09.md).
+Current coverage across the 138 cataloged entries is **108 implemented**,
+**26 partially implemented**, and **4 pending**. Recent promotions complete the
+declared workflows for PRT (#69), UAROET (#92), KeyboardComb (#121), U-BOIN
+(#142), BFMonitor (#143), rBOP2 (#150), and CondiS (#157), while ComPAS (#140)
+and BLESS (#149) move into partial coverage with explicit published-core
+boundaries. See the
+[per-application checkpoint](../research/per-application-checkpoint-2026-10-12.md)
+for entry-by-entry scope and remaining statistical contracts.

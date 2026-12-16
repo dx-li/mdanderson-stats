@@ -90,8 +90,9 @@ estimates, including zero prior mass and a tiny prior rescued by data. Focused
 checks cover selection boundaries, model reentry and propagation through trial
 conduct. See the [implementation audit](../research/crm-model-selection-audit.md).
 
-Catalog entry 133 has partial scientific coverage. The online application's
-hidden prior and conduct conventions, automatic skeleton calibration, native
-output and random-sequence equivalence remain unverified. This implementation
-does not claim those behaviors. Native files and older desktop conduct
-differences for entries 81 and 132 also remain open.
+Catalog entry 133 covers BMA/BMS/Occam aggregation here and Lee & Cheung /
+Pan & Yuan [skeleton calibration and JASA one-level conduct](bmacrm-calibration.md).
+The online application's hidden prior/conduct defaults, native output, and
+random-sequence equivalence remain unverified. This implementation does not
+claim those behaviors. Native files and older desktop conduct differences for
+entries 81 and 132 also remain open.

@@ -1,10 +1,12 @@
 # Keyboard design for drug combinations
 
 The Python port supplies dose decisions, safety monitoring, final matrix-isotonic
-MTD selection and complete-outcome simulation for
-[KeyboardComb](https://biostatistics.mdanderson.org/shinyapps/KeyboardComb/),
+MTD selection, complete-outcome simulation, and saved JSON/HTML protocol reports
+for [KeyboardComb](https://biostatistics.mdanderson.org/shinyapps/KeyboardComb/),
 catalog entry 121. The [source audit](keyboard-combination-source.md) records the
-original R package version, source hashes, reference cases and discrepancies.
+original R package version, source hashes, reference cases and discrepancies, and
+the [protocol report guide](keyboard-combination-report.md) documents the bounded
+multi-scenario report, conduct snapshot, and final selection report workflow.
 
 ```python
 import numpy as np
@@ -121,12 +123,17 @@ Python honors the supplied design. No bitwise RNG or native simulator parity is
 claimed. Native errors in low-count boundary construction are documented in the
 reference fixtures rather than reproduced as failures in valid Python trials.
 
-The original app also offers generated trial protocols and reports. Those
-interfaces and paper key5 remain unimplemented; key5's paper paragraph says to
-randomize among two candidates while its defined diagonal candidate set contains
-three. The catalog entry remains partial. The default key1 behavior implements
-the non-diagonal algorithm used by the audited R package; key2-key4 implement
-the separately documented paper movement variants.
+The [saved protocol and simulation report workflow](keyboard-combination-report.md)
+covers all four live app V1.2.3.0 calculation tabs (Trial Setting and Decision
+Boundary Table, multi-scenario simulation, Get Next Dose conduct snapshot, and
+Select MTD summary) with versioned JSON and self-contained HTML export across
+`key1`–`key4`. Paper-only `key5` (whose text says to randomize among two
+candidates while its defined diagonal candidate set contains three), the paper's
+Section 4.1 random-matrix generator (`Var = mu*(1-mu)`), native Word `.docx`
+templates, and native R RNG stream identity remain explicit documented limits.
+The default `key1` behavior implements the non-diagonal algorithm used by the
+audited R package; `key2`–`key4` implement the separately documented paper
+movement variants.
 
 
 ## Numerical evidence

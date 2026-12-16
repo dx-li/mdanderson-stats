@@ -208,15 +208,41 @@ multiple posterior draws from a single dataset as independent calibration data.
 The order-bound checks cover the published 20% tail example, strongly dependent
 chi-square marginals, search correction, and extreme-tail underflow.
 
+## Multi-family comparison and three-table reports
+
+`mdanderson_stats.bcstte_report` orchestrates goodness-of-fit comparisons
+across all seven BCSTTE families (`exponential`, `gamma`, `inverse_gamma`,
+`weibull`, `lognormal`, `log_logistic`, and `log_odds_rate`) for **complete**
+continuous observations (`compare_bcstte_complete`) and **rounded-time**
+interval observations (`compare_bcstte_rounded`, with
+`bcstte_integer_rounding_intervals` for the guide's `(max(0, t - 1/2), t + 1/2)`
+integer-rounding convention). It also provides `parse_bcstte_data` for the
+guide's two-column plain-text format with `#` comment lines and optional
+`censor_indicator=True` (`--censor`).
+
+Every requested family requires an explicit caller-supplied prior
+(`ExponentialPrior`, `LognormalNIGPrior`, or `GaussianLogPrior`); no unrecovered
+native prior or fallback-prior defaults are injected. Right-censored samples
+are explicitly rejected by both comparison functions because the BCSTTE source
+guide does not define a censored-data Johnson chi-square diagnostic.
+
+The returned immutable `BCSTTEReport` matches the guide's three-table output
+structure—(1) echoed input settings and comments, (2) families sorted in
+ascending order of mean Bayesian chi-square statistic with Rychlik
+order-statistic upper bounds, and (3) posterior parameter summaries in the
+guide's Section 4 parameterizations—and exports via `save_json`,
+`load_bcstte_report`, `to_html`, and `save_html`.
+
 ## Remaining coverage and source issues
 
 **Catalog status is partial.** The source-defined randomized discrete/rounded
 CDF diagnostic is available from caller-supplied posterior CDF mass bounds;
 the rounded-time fitter now supplies interval-likelihood posteriors for all
-seven guide families under explicit proper Gaussian parameter priors.
-The native censored-data diagnostic, native
-fitting/priors and fallback priors, native Rychlik rank/trim conventions,
-sorting and native HTML reports remain pending.
+seven guide families under explicit proper Gaussian parameter priors, and
+`bcstte_report` provides sorted multi-family complete/rounded comparison
+reports with explicit priors. The native censored-data diagnostic, native
+fitting/priors and fallback priors, and native Rychlik rank/trim conventions
+remain pending.
 The generic interface can consume verified posterior CDF draws from other models,
 but it does not itself fit those models or impute censored observations.
 BIC and DIC were previously listed as missing native features, but the cached

@@ -7,10 +7,16 @@ fits, parameter uncertainty, single-drug/fixed-ratio curves and contour figures.
 The response is **fraction surviving**, using the original fitting wrappers'
 normalized control/base convention of one/zero. This differs from fraction affected.
 
-SYNERGY remains partial: the separate
-[semiparametric bootstrap](synergy-surface-bootstrap.md) interval convention
-and its native workflow still need source recovery. The
-[median-effect and interaction-index methods](interaction-index.md) are also available.
+SYNERGY remains partial: combined saved-study JSON/HTML reports (`SynergyStudy`,
+`build_synergy_study`, `synergy_study_report_json`, `synergy_study_report_html`)
+and semiparametric surface/departure plots (`plot_synergy_surface`,
+`plot_synergy_surface_departure`) now connect all four parametric models with
+the [semiparametric surface](synergy-surface.md) and
+[wild-bootstrap resampling](synergy-surface-bootstrap.md) (see
+[`examples/synergy_study.py`](../examples/synergy_study.py)), while the
+Kong and Lee (2008) wild-bootstrap pointwise CI SD centering and denominator
+remain unverified. The [median-effect and interaction-index methods](interaction-index.md)
+are also available.
 
 ## Fit, predict and save a figure
 

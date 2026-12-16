@@ -19,9 +19,12 @@ an operational evaluation time. The primary paper links regret to failure to
 de-escalate when two of the first three patients at a dose have DLTs,
 including events that were pending at assignment. It does not identify which
 assignment or observation time should trigger that retrospective comparison.
-The report preserves the full selection distribution and per-dose mean
-allocations without inventing this timing rule. Native document templates and
-scheduler/RNG parity also remain unverified. See the
+Optional caller-supplied one-based `true_mtd` summaries (`TITEBOINMTDSummary`)
+now report correct MTD selection, mean per-trial patient fractions at/above/below
+the true MTD, poor-allocation risk (`<6` patients at the true MTD), and overdose
+risk (`>50%` of enrolled patients above the true MTD) in both `simulate_tite_boin`
+and `run_tite_boin_protocol`, without inventing the unresolved regret timing rule.
+Native document templates and scheduler/RNG parity also remain unverified. See the
 [report crosswalk](../research/tite-boin-protocol-report-audit.md).
 
 ## Imputation and follow-up thresholds
@@ -193,8 +196,12 @@ The replay result includes enrollment times, dose assignments, DLT event times,
 final counts/selection/exclusions, stop reason, final time, suspension time, and
 interim histories with full TITE-BOIN diagnostics. The simulation result retains
 per-trial counts, selected doses, duration, suspension time and stop reason, plus
-selection probabilities and marginal Monte Carlo standard errors. Selection zero
-means no MTD; probability bins are `[no MTD,dose 1,...]`. Arrays are read-only.
+selection probabilities and marginal Monte Carlo standard errors. Passing an
+optional one-based `true_mtd` adds `mtd_summary` (`TITEBOINMTDSummary`) with
+correct-selection probability, mean per-trial patient fractions at/above/below
+the true MTD, poor-allocation risk (`<6` patients at the true MTD), and overdose
+risk (`>50%` enrolled above the true MTD), without altering the random stream.
+Selection zero means no MTD; probability bins are `[no MTD,dose 1,...]`. Arrays are read-only.
 
 Simulation uses the same [timing scenarios](tite-keyboard.md#calibrated-weibull-and-log-logistic-scenarios)
 as TITE-Keyboard: fixed or exponential arrivals (`arrival`), conditional-uniform

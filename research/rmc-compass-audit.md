@@ -52,3 +52,10 @@ exposed by the inspected panel. Native intervals cannot be reconstructed
 reliably from a few rounded output intervals. Entry 174 moves from pending
 to partial, with exact fit, uncertainty, raw-input rules and complete native
 output workflows still open. No public-panel HTML/artwork is redistributed.
+
+December 2026 update: the full peer-reviewed paper has now been published
+(Esagian, Msaouel et al., *European Urology Oncology* 2026,
+[DOI 10.1016/j.euo.2026.10.006](https://doi.org/10.1016/j.euo.2026.10.006)).
+The full text is currently publisher-gated, so unrounded parameter coefficients,
+the fitted covariance matrix, and exact uncertainty formulas remain unretrieved.
+Entry 174 remains partial.

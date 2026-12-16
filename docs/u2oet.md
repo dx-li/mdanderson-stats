@@ -129,6 +129,9 @@ Remaining coverage includes:
   [adaptive fitter](u2oet-adaptive-precision.md) now monitors all four corner
   utilities per chain and reports whether its requested target was reached.
 - Complete native configuration/reports.
+  [Desktop parameter/bundle parsing, section 4.3 histograms, mergeable OC batches, and JSON/HTML study reports](u2oet-desktop-study.md)
+  are now available; native prior-vector ordering and `MakeFinalDecision`
+  eligibility remain unverified without executing `U2OET.exe`.
   Calendar simulation, open-cohort handling and partial likelihoods are supplied below.
 
 The original program is freely downloadable, but a general redistribution

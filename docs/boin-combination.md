@@ -131,10 +131,52 @@ Independent bivariate-isotonic reference cases had maximum absolute error
 `1.21e-8`. Focused checks also cover safety precedence and escalation beyond an
 enrollment threshold when convergence has not yet occurred.
 
+## Enumerated desirability table and saved reports
+
+`mdanderson_stats.boin_combination_report` adds two captured-input workflow helpers:
+
+- `boin_combination_desirability_table(design, sample_sizes)` enumerates all `(n, y)`
+  pairs for the supplied unique sample sizes (up to `n <= 200`, 100,000 rows),
+  computing pure `Beta(y + 0.5, n - y + 0.5)` posterior interval mass
+  `Pr(lambda_e < p <= lambda_d)`, `Beta(1, 1)` cell-level overdose elimination
+  (`n >= 3`), and global average ranks (`1` = lowest, `NaN` when eliminated) over
+  non-eliminated rows. The conduct sample-size tie-breaking score
+  `interval_probability + 0.0005 * n` (`-inf` when eliminated) is returned
+  separately in `conduct_tie_adjusted_score` so pure posterior desirability ranks
+  are not conflated with conduct tie-breaking. `tools/reference_boin_comb_desirability.R`
+  independently validates both tables in base R.
+- `boin_combination_report(design, scenarios, *, mode="single" | "waterfall", ...)`
+  captures all design, grid, budget, titration, desirability-table, and per-scenario
+  seed settings before running `simulate_boin_combination` or `simulate_boin_waterfall`
+  serially, and renders atomic UTF-8 JSON (`to_json` / `write_json`) and escaped HTML
+  (`to_html` / `write_html`) protocol/OC reports.
+
+```python
+from mdanderson_stats.boin_combination import BOINCombDesign
+from mdanderson_stats.boin_combination_report import (
+    BOINCombReportScenario,
+    boin_combination_desirability_table,
+    boin_combination_report,
+)
+
+design = BOINCombDesign(target=0.3)
+table = boin_combination_desirability_table(design, [0, 3, 6])
+report = boin_combination_report(
+    design,
+    [BOINCombReportScenario("S1", [[0.05, 0.15, 0.30], [0.15, 0.30, 0.45]])],
+    mode="single",
+    cohorts=6,
+    cohort_size=3,
+    trials=50,
+    seed=128,
+)
+html_text = report.to_html()
+json_text = report.to_json()
+```
+
 ## Scope
 
 App-specific titration caps, moderate-toxicity stopping during titration,
-the app's 3+3 run-in, waterfall titration, enumerated desirability-rank tables and
-generated trial protocols/reports remain outside this API.
+the app's 3+3 run-in, and native Shiny template/RNG parity remain outside this API.
 These are tracked as outstanding coverage rather than inferred from the
 ordinary combination movement rule.

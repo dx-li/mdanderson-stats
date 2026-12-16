@@ -385,14 +385,16 @@
         "Bounded uniform-slope posterior integration with slope moments, equal-tailed intervals, posterior mean probabilities and distinct mean-slope plugin probabilities",
         "Explicit single-outcome below/nearest/above target selection, starting dose, highest-tried escalation cap and cohort/enrollment stopping rules",
         "Bivariate association model, two-stage conduct, extra allocation, futility, four-parameter post-trial fit, full simulations and native files remain pending; see docs/bcrm.md",
-        "Guide-defined efficacy-mode extra allocation probability for an extreme dose, with target/observed allocation correction, source [0.1,0.5] clipping, stable log thresholds and bounded scalar/vector evaluation; does not implement the complete two-stage controller"
+        "Guide-defined efficacy-mode extra allocation probability for an extreme dose, with target/observed allocation correction, source [0.1,0.5] clipping, stable log thresholds and bounded scalar/vector evaluation; does not implement the complete two-stage controller",
+        "bcrm_simulation: single-outcome cohort simulator, Goodman presets (bcrm_goodman_design, bcrm_goodman_scenarios) and reproducible JSON/HTML study reports; bivariate association/two-stage conduct and native files remain open."
       ],
       "validation": [
         "Independent base-R posterior integrals for the official Goodman skeleton, bounded asymptotes and concentrated or boundary posteriors with 10000 observations",
         "Focused checks of skeleton mapping, stable log tails, grouped likelihood, batch shape, interval order and bounded allocations",
         "Deterministic decision checks for target modes and ties, unattainable fallbacks, starting allocation, escalation and minimum/maximum enrollment",
         "Original 1.1.3 archive inspected without executing installer or native engine; no native numerical or random-seed parity claim",
-        "Seven focused decision/allocation checks pass, including an independent 50-digit Decimal reference, correction direction, extreme finite correction and pre-conversion resource rejection; docs/bcrm.md and research/bcrm-extreme-allocation-audit.md"
+        "Seven focused decision/allocation checks pass, including an independent 50-digit Decimal reference, correction direction, extreme finite correction and pre-conversion resource rejection; docs/bcrm.md and research/bcrm-extreme-allocation-audit.md",
+        "tests/test_bcrm_simulation.py verifies single-outcome cohort simulation, Goodman presets and JSON/HTML report round-trips."
       ]
     },
     {
@@ -455,7 +457,8 @@
         "Semiparametric raw-dose common-intercept and log-dose varying-potency baselines, natural thin-plate spline departure with REML smoothing and BLUP predictions on an explicit transformed-response scale.",
         "Repeated-dose observations, original-knot affine constraints, explicit smoothing parameters, competing-minimum screening, optimizer/boundary diagnostics and bounded prediction chunks.",
         "Source-defined two-stage Mammen wild-bootstrap resampling with half/double-lambda anchors, fresh marginal-baseline and REML refits, optional retained training-row departure draws and stable descriptive sample SD; bounded serial work, replay tapes and refit diagnostics. Native interval convention remains unverified; docs/synergy-surface-bootstrap.md.",
-        "Recovered Greco, Machado-Robinson, Plummer-Short and Carter normalized fraction-surviving response functions, author-initialized logit least-squares fitting, parameter covariance/SE/t tests, residual diagnostics, fixed-ratio dose curves and contour figures; explicit root/domain/numerical bounds."
+        "Recovered Greco, Machado-Robinson, Plummer-Short and Carter normalized fraction-surviving response functions, author-initialized logit least-squares fitting, parameter covariance/SE/t tests, residual diagnostics, fixed-ratio dose curves and contour figures; explicit root/domain/numerical bounds.",
+        "synergy_surface_plot and synergy_study: semiparametric response/departure surface plots and combined parametric/semiparametric study JSON/HTML reports; native wild-bootstrap interval convention remains open."
       ],
       "validation": [
         "Eight focused tests: regression, published three-drug identity, delta variances, exact Monte Carlo RMS reconstruction, small-noise agreement and unstable-slope diagnostics; tests/test_interaction_index.py and tests/test_interaction_monte_carlo.py",
@@ -463,7 +466,8 @@
         "Independent base-R augmented spline solves and full-covariance REML agree with surface predictions and smoothing; research/synergy-response-surface-audit.md.",
         "Pending the separate semiparametric wild-bootstrap interval convention and its native workflow. Four author-defined parametric surfaces now have native references and Python plots; docs/synergy-parametric.md and docs/synergy-surface-bootstrap.md.",
         "Five independent base-R fixed-tape bootstrap references compare synthetic responses, half/double-lambda anchors, fresh REML refits and departure summaries; ten focused tests pass. Response-unit invariance at 1e-200 and 1e200 is checked with bounded memory; research/synergy-wild-bootstrap-audit.md. Descriptive sample SD does not claim the original normal-interval convention.",
-        "Original institutional S-PLUS/R archive recovered and checksum-pinned. 138 unmodified response-kernel predictions and nine native-wrapper R fits verify parameters/uncertainty/residuals, including antagonistic Greco; 36 focused method/plot tests; research/synergy-parametric-audit.md."
+        "Original institutional S-PLUS/R archive recovered and checksum-pinned. 138 unmodified response-kernel predictions and nine native-wrapper R fits verify parameters/uncertainty/residuals, including antagonistic Greco; 36 focused method/plot tests; research/synergy-parametric-audit.md.",
+        "tests/test_synergy_study.py verifies semiparametric surface plotting and combined study JSON/HTML report generation and round-trip parsing."
       ]
     },
     {
@@ -1638,7 +1642,7 @@
         "Eight STPLAN 4.5 continuous/correlation power procedures: unknown-variance normal one sample, pooled and Welch normal two sample, common-CV lognormal, uncensored exponential one/two sample, and corrected Fisher-transform correlation one/two sample. Native dominant-tail convention, fractional planning sizes, bounded broadcasting, and independent mathematical implementation.",
         "Nine discrete-outcome procedures: two-binomial arcsine and median-split approximations; historical-control and conservative-responder approximations; K-sample noncentral chi-square with native two-group significance convention; subject-retention probabilities; native Fisher-test planning approximation; exact one-sample binomial and Poisson powers. Integer-tail selection and explicit empty-region power zero replace native failure sentinels.",
         "Unmatched case-control power with current disease-risk parameterization; exact matched discordance mixture with corrected null/alternative argument order and fixed upper-tail direction; two-sample Poisson conditional-test mixture with an explicit truncation bound, replacing the native 99% renormalized sum and large-mean substitution. Bounded broadcast inputs and aggregate support work; independent R finite-sum references.",
-        "All five current censored-survival forward procedures: one-sample Poisson-event mixture, George–Desu randomized exponential model, randomized information-time model, fixed historical controls with optional continued follow-up, and corrected piecewise-exponential event integration. This completes the 25 active main-menu forward power/retention calculations.",
+        "All five current censored-survival forward procedures: one-sample Poisson-event mixture, George\u2013Desu randomized exponential model, randomized information-time model, fixed historical controls with optional continued follow-up, and corrected piecewise-exponential event integration. This completes the 25 active main-menu forward power/retention calculations.",
         "Bounded inverse planning across all 25 active forward methods and the legacy matched-pairs method for sample sizes, effects, probabilities, SD/CV, significance, and study timing. Verified continuous roots; exhaustive smallest/largest integer attainment; equal-group tied sizes; K-group total allocation and indexed parameter solving; immutable completed designs. Bounds and branch are explicit caller choices; proportional K-group planning returns source-defined fractional counts without an inferred integer-allocation rule.",
         "Exponential median/mean/survival-point and historical person-time hazard conversions; two-point survival curves with specified hazard-change time and three-point curves with inferred change time. Bounded batch broadcasting, stable log differences, curve reconstruction checks, and explicit constant-hazard nonidentifiability.",
         "Historical-control survival planning jointly searches bounded accrual duration and new-control allocation using the existing fixed-history power model, explicit endpoint comparisons, a shared evaluation budget, and final achieved-power verification. Independent R and original Fortran references include both native manual examples.",
@@ -2249,11 +2253,11 @@
       "retrieval_error": null,
       "status": "implemented",
       "implemented_features": [
-        "Multi-group log-rank and Gehan–Breslow survival comparisons, optional stratification, tied-event hypergeometric covariance, scores and effective-rank chi-square tests.",
-        "Kaplan–Meier life table, Greenwood standard errors, risk-based Simon–Lee pointwise confidence limits, native interpolated quantiles and confidence-interval status flags, including censor times.",
+        "Multi-group log-rank and Gehan\u2013Breslow survival comparisons, optional stratification, tied-event hypergeometric covariance, scores and effective-rank chi-square tests.",
+        "Kaplan\u2013Meier life table, Greenwood standard errors, risk-based Simon\u2013Lee pointwise confidence limits, native interpolated quantiles and confidence-interval status flags, including censor times.",
         "Multivariable binary logistic regression with optional intercept, information covariance, one/two-sided coefficient p-values, nested likelihood-ratio tests and scaled prediction through the existing logistic kernel.",
         "Multivariable static-covariate Cox regression with Breslow ties, likelihood-ratio and coefficient inference, scaled log-relative-hazard prediction, stable risk moments and sparse monotone-likelihood detection.",
-        "Kalbfleisch–Prentice baseline survivor estimates and profile prediction from supplied Cox linear predictors; tied-failure roots, native alpha/hazard probabilities and log-domain reference scaling.",
+        "Kalbfleisch\u2013Prentice baseline survivor estimates and profile prediction from supplied Cox linear predictors; tied-failure roots, native alpha/hazard probabilities and log-domain reference scaling.",
         "Frequency distributions with exact/default or native approximate grouping, plus stable descriptive statistics and an explicit legacy standard-error field. All seven advertised calculation families covered; see docs/survan-coverage.md for scope and interface differences."
       ],
       "validation": [
@@ -2363,7 +2367,7 @@
         "Exact polynomial beta and exchangeability identities, posterior counts/censored exposure, mean/median conversion, 1e200/1e-200 time-unit invariance and unresolved-tail rejection; existing two-arm inequality checks reused",
         "One measured reference pass reduced from 2.62 to 1.12 seconds by vectorizing competing-arm CDFs; no native controller or numerical-engine parity claim",
         "Eleven focused calendar scenarios cover initial allocation, binary/exponential outcomes, delayed and exact-deadline availability, suspension/reactivation, strict monitoring gates, all-futile/no-winner, suspended final winners, incomplete follow-up, terminal clipping, scheduled looks after the last arrival and zero-enrollment duration termination; tests/test_arand_calendar.py",
-        "Controller rules reviewed against local version 5.2 guide sections 3.1–3.4; unresolved native conventions exposed as required Python policy; research/arand-controller-audit.md",
+        "Controller rules reviewed against local version 5.2 guide sections 3.1\u20133.4; unresolved native conventions exposed as required Python policy; research/arand-controller-audit.md",
         "Executable guide examples independently check Beta(4,1) versus Beta(1,4) final best-arm probability 69/70 and reconstruct exponential event/exposure totals; docs/arand-calendar.md",
         "Fifteen posterior/calendar/simulation tests, three seeded mean-versus-median trial comparisons, a 512-trial Poisson expected-enrollment/zero-enrollment check and the executable simulation guide; docs/arand-simulation.md and research/arand-simulation-audit.md. Native RNG and desktop report equivalence remain open.",
         "98 hash-pinned original instruction fixtures regenerated, all six applicable integrated controller cases checked, and 4200 seeded original status/selection/constraint/minimum/per-arm comparisons passed",
@@ -2529,7 +2533,8 @@
         "Generalized log-odds-rate three-parameter posterior fitting under an explicit correlated Gaussian log prior, using the primary Shen-Thall survival model, noninformative right censoring and complete-only paired-draw Johnson diagnostics; all seven advertised distribution families now have Python fitting workflows",
         "Lognormal right-censored posterior fitting by bounded serial data-augmentation Gibbs sampling under an explicit proper Normal-Inverse-Gamma prior, with paired location/variance draws, chain diagnostics, direct observed likelihoods, zero-time censor handling and proper all-censored support; all seven families now support right censoring",
         "Randomized Johnson diagnostic for discrete atoms and rounded intervals from joint posterior CDF mass bounds, with explicit reproducible randomness, strict positive-mass validation and bounded input/output storage; censored diagnostics remain separate",
-        "Rounded-time posterior fitting for all seven guide families under explicit proper transformed-Gaussian priors, using stable interval probability masses, centered parameters, bounded serial elliptical-slice sampling and paired randomized Johnson diagnostics. Finite intervals only; native priors and censored diagnostics remain unverified. docs/rounded-tte-bayesian-gof.md."
+        "Rounded-time posterior fitting for all seven guide families under explicit proper transformed-Gaussian priors, using stable interval probability masses, centered parameters, bounded serial elliptical-slice sampling and paired randomized Johnson diagnostics. Finite intervals only; native priors and censored diagnostics remain unverified. docs/rounded-tte-bayesian-gof.md.",
+        "bcstte_report: unified 7-family complete-time and rounded-time model comparison with 3-table sorted JSON/HTML reports; native censored-data diagnostic and native prior defaults remain open."
       ],
       "validation": [
         "Three focused tests: direct Pearson statistics, exact posterior moments, extreme unit invariance, repeated-data/posterior calibration and misspecification detection; tests/test_bayesian_chi_square.py",
@@ -2544,7 +2549,8 @@
         "Two independent censored Weibull R quadrature cases, including zero follow-up and all-censored input: 21 posterior summaries within 1.501 batch-means Monte Carlo errors, maximum split Rhat 1.001993; root integration48 focused tests pass, including Boolean event lists over16 observations. research/weibull-unknown-shape-audit.md",
         "Independent base-R direct-likelihood quadrature for mixed and all-censored lognormal data: 23 posterior moment/covariance/CDF summaries within 2.0010 batch-means Monte Carlo errors, maximum split Rhat 1.000292; domain/quadrature changes below 7.61e-10. Five focused censored-fit checks and two existing complete-data checks cover conjugate limits, time units, input ownership and bounded work. docs/lognormal-right-censored-bayesian.md and research/lognormal-right-censored-audit.md",
         "Independent hand-binned Pearson counts, seeded replay, adjacent-float bin boundaries and pre-RNG rejection of invalid or oversized inputs; geometric-likelihood posterior example. research/bayesian-chi-square-discrete-audit.md",
-        "Twenty-one focused rounded-likelihood/fitter checks pass. Independent 1D exponential, correlated 2D lognormal and correlated 3D log-odds-rate Gauss-Hermite posterior means have maximum 24-to-40-node refinement 2.17e-5, maximum discrepancy 1.47 combined MCSE/refinement units and maximum split Rhat 1.00198. All seven likelihood adapters, family reductions, extreme tails, unresolved-mass rejection, scale invariance and pre-RNG input/work limits are covered; research/rounded-tte-bayesian-gof-audit.md."
+        "Twenty-one focused rounded-likelihood/fitter checks pass. Independent 1D exponential, correlated 2D lognormal and correlated 3D log-odds-rate Gauss-Hermite posterior means have maximum 24-to-40-node refinement 2.17e-5, maximum discrepancy 1.47 combined MCSE/refinement units and maximum split Rhat 1.00198. All seven likelihood adapters, family reductions, extreme tails, unresolved-mass rejection, scale invariance and pre-RNG input/work limits are covered; research/rounded-tte-bayesian-gof-audit.md.",
+        "tests/test_bcstte_report.py verifies 7-family complete and rounded-time comparisons and sorted 3-table JSON/HTML report round-trips."
       ]
     },
     {
@@ -2669,7 +2675,7 @@
       "retrieval_error": null,
       "status": "partial",
       "implemented_features": [
-        "Periodic orthogonal Daubechies db1–db10 and identity transforms, legacy orthogonal custom matrices and explicit square analysis/synthesis inverse pairs, with conditioning checks, inverse reconstruction and retained scale/partition labels.",
+        "Periodic orthogonal Daubechies db1\u2013db10 and identity transforms, legacy orthogonal custom matrices and explicit square analysis/synthesis inverse pairs, with conditioning checks, inverse reconstruction and retained scale/partition labels.",
         "Coefficient-specific spike-and-slab fixed effects, independent random-effect levels and residual strata, and explicit inverse-gamma variance priors with bounded marginal MCMC.",
         "Positive-truncated normal variance updates with Hastings correction, optional Gaussian random-effect draws, explicit generators and posterior chain diagnostics.",
         "Reconstruction of posterior draws, effect/time contrasts, pointwise quantiles, effect-size probabilities, sign-tail scores, simultaneous bands and SiMBaS probabilities with bounded intermediate storage.",
@@ -2695,7 +2701,7 @@
         "Selected partition/order and zero-fill identities, posterior-shaped restoration and allocation preflight; tests/test_wfmm_selection.py. Public selected-coefficient calibration/fit/reconstruction example executed with noncontiguous partition labels.",
         "Independent base-R residual-only and balanced random-intercept REML references, fixed-design scale/likelihood checks, numerical-zero and nonidentifiable boundaries, strict evaluation budgets and initializer-to-sampler workflow; research/wfmm-variance-init-audit.md.",
         "Pending native variance/proposal initialization, additional extended transforms/boundaries/pass filtering and native prediction-file/kernel parity.",
-        "Five independent base-R supplied-matrix cases compare 1199 coefficients, reconstructed curves, posterior summaries and covariance/variance-function values; maximum scaled discrepancy 5.49e-15. Ill-conditioned inverse pairs are rejected and reciprocal uniform scales through 1e±200 are checked; tools/reference_wfmm_custom_transforms.R, tools/check_wfmm_custom_transforms.py, research/wfmm-custom-transform-audit.md.",
+        "Five independent base-R supplied-matrix cases compare 1199 coefficients, reconstructed curves, posterior summaries and covariance/variance-function values; maximum scaled discrepancy 5.49e-15. Ill-conditioned inverse pairs are rejected and reciprocal uniform scales through 1e\u00b1200 are checked; tools/reference_wfmm_custom_transforms.R, tools/check_wfmm_custom_transforms.py, research/wfmm-custom-transform-audit.md.",
         "Five focused prediction tests pass. Independent base-R finite-mixture calculations verify 192 deterministic conditional curve values and 168 predictive means/covariances, including shared-level cross-row dependence, varying posterior variances and nonorthogonal reconstruction. Maximum stochastic discrepancy 2.081 estimated Monte Carlo errors; tools/reference_wfmm_prediction.R, tools/check_wfmm_prediction.py, research/wfmm-prediction-audit.md.",
         "Eight wholly synthetic native Linux WFMM1 initializations verify shape/scale outputs across delta/sample-size changes, unequal residual strata, two random levels and wavelet partitions; tests/test_wfmm_variance_prior.py and research/wfmm-native-prior-audit.md.",
         "Five original Linux WFMM1 periodic Haar transforms and 46 native compression/bypass/error runs, including two legacy zero-column failures; 79 focused checks; tools/reference_wfmm_compression.py and research/wfmm-native-compression-audit.md.",
@@ -2887,7 +2893,8 @@
         "Original 2010 GAO posterior fitting under explicit Normal alpha/gamma/log-lambda coordinates jointly restricted to valid dose-grid parameters, and separate Uniform association. Endpoint-block elliptical slice and uniform Metropolis updates, optional fixed coordinates, complete/toxicity-only likelihoods, retained dose grids and diagnostics, bounded work/storage; native prior calibration remains open; docs/u2oet-gao2010-fit.md.",
         "Standalone adaptive precision for explicit-prior 2017 GAO fits: complete chain-state continuation after one warmup, per-chain four-corner utility batch-means MCSE/SD targets, cumulative actual likelihood/work caps and conservative live-array limits; separate split-Rhat diagnostics and explicit target attainment. docs/u2oet-gao-adaptive-precision.md.",
         "Optional adaptive precision in 2017 GAO calendar trials at every changed complete/toxicity-only count state and final follow-up; count-based posterior/precision caching, retained per-chain corner diagnostics, shared cumulative actual likelihood/work budgets and live-memory preflight; cap misses fail before decisions. Default fixed sampling remains unchanged; docs/u2oet-gao-trials.md.",
-        "Original 2010 GAO posterior-utility decisions and cohort trials: strict global all-dose toxicity stopping, source upward-neighbor restrictions with explicit mixed-move/tie conventions, unrestricted final selection, supplied joint truth, independent efficacy evaluability, toxicity-only data, replay tapes, compact diagnostics and cumulative work/storage bounds; docs/u2oet-gao2010-trials.md."
+        "Original 2010 GAO posterior-utility decisions and cohort trials: strict global all-dose toxicity stopping, source upward-neighbor restrictions with explicit mixed-move/tie conventions, unrestricted final selection, supplied joint truth, independent efficacy evaluability, toxicity-only data, replay tapes, compact diagnostics and cumulative work/storage bounds; docs/u2oet-gao2010-trials.md.",
+        "u2oet_desktop_study and u2oet_report: 8-example desktop input parsers, Sec 4.3 100-bin posterior histograms, mergeable batch operating characteristics and JSON/HTML reports; docs/u2oet-desktop-study.md. Native prior mapping and GAO calibration remain open."
       ],
       "validation": [
         "Independent R implementation of published equations: 549 joint cells across five cases, 2-4 categories, three models, two centerings and FGM association endpoints",
@@ -2904,13 +2911,14 @@
         "440 independent R GAO joint cells and 15 grouped likelihoods across binary/ordinal categories, link shapes, negative/positive Gaussian correlation and limiting copulas; tools/reference_u2oet_gao.R, docs/u2oet-gao.md and research/u2oet-gao-audit.md",
         "Independent base-R GAO posterior quadrature for a free raw efficacy intercept and Fisher-z association: 38 summaries within 1.028 estimated Monte Carlo errors and maximum split Rhat 1.00347; four focused fitter checks pass. tools/reference_u2oet_gao_fit.R, tests/fixtures/u2oet-gao-posterior.csv, docs/u2oet-gao-fit.md and research/u2oet-gao-fit-audit.md",
         "Four independent base-R GAO calendar ledgers: nine patient rows, six interim snapshots, four final snapshots and sixteen utility values agree within 6.66e-16; four focused driver tests pass. tools/reference_u2oet_gao_calendar.R, tools/check_u2oet_gao_calendar.py, research/u2oet-gao-trial-audit.md",
-        "Independent base-R within-chain moments/MCSE ratios and split-Rhat references across three trace lengths and utility scales 1e±200: 252 diagnostics agree within 2.89e-15 after scale normalization. Continued-chain replay, valid short-tail schedules, undefined constant-utility precision and pre-RNG work rejection pass; tools/reference_u2oet_precision.R, tools/check_u2oet_precision.py, research/u2oet-adaptive-precision-audit.md.",
+        "Independent base-R within-chain moments/MCSE ratios and split-Rhat references across three trace lengths and utility scales 1e\u00b1200: 252 diagnostics agree within 2.89e-15 after scale normalization. Continued-chain replay, valid short-tail schedules, undefined constant-utility precision and pre-RNG work rejection pass; tools/reference_u2oet_precision.R, tools/check_u2oet_precision.py, research/u2oet-adaptive-precision-audit.md.",
         "Fourteen focused adaptive/fixed calendar and precision checks pass, including an actual adaptive posterior run, count-cache reuse, final-fit diagnostics, cap failures and pre-RNG workload/warmup rejection; research/u2oet-adaptive-trial-audit.md.",
-        "Original 2010 GAO: ten focused new/existing probability checks pass, including signed-interaction cancellation, zero/large-dose grids and compatibility. Independent base-R comparisons cover 680 joint cells, 60 complete/partial/combined likelihoods and 100 utilities; maximum absolute discrepancy 4.84e-13, with translation and 1e±150 unit-rescaling checks; tools/reference_u2oet_gao2010.R, tools/check_u2oet_gao2010.py.",
+        "Original 2010 GAO: ten focused new/existing probability checks pass, including signed-interaction cancellation, zero/large-dose grids and compatibility. Independent base-R comparisons cover 680 joint cells, 60 complete/partial/combined likelihoods and 100 utilities; maximum absolute discrepancy 4.84e-13, with translation and 1e\u00b1150 unit-rescaling checks; tools/reference_u2oet_gao2010.R, tools/check_u2oet_gao2010.py.",
         "Sixteen focused new/existing GAO tests pass. Independent base-R quadrature checks the joint restricted Gaussian prior/posterior, toxicity-only posterior and analytic uniform-correlation posterior: 31 summaries within 1.891 estimated Monte Carlo errors, maximum checked split-Rhat 1.00454; tools/reference_u2oet_gao2010_fit.R, tools/check_u2oet_gao2010_fit.py, research/u2oet-gao2010-fit-audit.md.",
         "Five focused GAO adaptive checks: exact manual-chunk continuation and diagnostic reconstruction, pre-RNG aggregate-work rejection, undefined zero-variance precision, a four-chain free-coordinate 500-warmup/500-draw run, and explicit runtime likelihood-budget exhaustion; tests/test_u2oet_gao_adaptive_precision.py and research/u2oet-gao-adaptive-precision-audit.md.",
         "Nine focused adaptive/existing GAO calendar checks pass: real precision attainment, pending-count cache reuse, final complete-count refit, unmet-target failure, pre-RNG aggregate rejection, a successful first fit followed by cumulative-budget exhaustion, and identical omitted/None fixed-mode results; research/u2oet-gao-adaptive-trial-audit.md.",
-        "Independent base-R conduct reference over four synthetic posterior cases: 2,304 joint cells and 36 summary rows check utilities, severe-toxicity probabilities, batch MCSE, strict inner/outer threshold ties, interim eligibility, global stopping and unrestricted final selection. Actual-fitter cohort checks cover explicit outcome tapes, partial efficacy, nested truth input and invalid-start rejection before RNG use; research/u2oet-gao2010-conduct-reference-audit.md."
+        "Independent base-R conduct reference over four synthetic posterior cases: 2,304 joint cells and 36 summary rows check utilities, severe-toxicity probabilities, batch MCSE, strict inner/outer threshold ties, interim eligibility, global stopping and unrestricted final selection. Actual-fitter cohort checks cover explicit outcome tapes, partial efficacy, nested truth input and invalid-start rejection before RNG use; research/u2oet-gao2010-conduct-reference-audit.md.",
+        "tests/test_u2oet_desktop_study.py verifies all 8 desktop input parsers, 100-bin posterior histograms, mergeable batch OCs and JSON/HTML report serialization."
       ]
     },
     {
@@ -2931,7 +2939,7 @@
       "retrieval_error": null,
       "status": "partial",
       "implemented_features": [
-        "proportional_density: offset-likelihood estimation of alpha/beta/alpha_star, reverse Kaplan–Meier censoring, incidence and Greenwood errors, observed-failure and disease-conditional masses and survival; tied times pooled.",
+        "proportional_density: offset-likelihood estimation of alpha/beta/alpha_star, reverse Kaplan\u2013Meier censoring, incidence and Greenwood errors, observed-failure and disease-conditional masses and survival; tied times pooled.",
         "proportional_density_pepe: archived unit-weight right-endpoint squared-curve area statistic; no bootstrap p-value.",
         "Explicit equal-censoring model with pooled reverse KM and asymptotic LR calibration; default unequal-censoring fit leaves LR p-value uncalibrated. Archive incidence Wald statistic retained.",
         "proportional_density_bootstrap: section 3.1 failure-only observed-density goodness-of-fit test, fixed censoring offsets, exact step integral to common follow-up, seeded resampling, Monte Carlo p-value and explicit bounds for failed replicate fits.",
@@ -3079,7 +3087,7 @@
       "retrieval_error": null,
       "status": "implemented",
       "implemented_features": [
-        "Lee–Liu strict predictive futility/efficacy and final posterior stopping rules, complete response-path monitoring and exact Bernoulli operating characteristics",
+        "Lee\u2013Liu strict predictive futility/efficacy and final posterior stopping rules, complete response-path monitoring and exact Bernoulli operating characteristics",
         "Constrained sample-size and cutoff-grid searches maximizing power or minimizing null expected enrollment, deduplicated boundaries and equivalent discrete threshold pairs"
       ],
       "validation": [
@@ -3171,7 +3179,8 @@
         "Serial aggregate complete-outcome simulation with selection/no-selection and stopping probabilities, mean allocation/enrollment, pooled toxicity/response/category rates, trial-clustered Monte Carlo errors, replayable per-trial seeds and cumulative work bounds.",
         "Balanced pseudo-data calibration from caller-supplied full joint response/toxicity grids, averaged posterior log-coordinate means, replicate counts/seeds/diagnostics and caller-selected resulting SDs; prior-predictive probability moments and beta-moment ESS, including the paper-specific four-probability subset. Supports 400 pseudo-patients with cumulative work and combined storage limits; docs/cibolus-calibration.md",
         "Source Section 5 linear, below-linear, above-linear and S-shaped response/toxicity interpolation from explicit endpoint probabilities, with stable interval masses and independent joint truth input for cohort and aggregate simulation; supports model-misspecification scenarios (docs/cibolus-scenarios.md)",
-        "Automatic prior-variance selection, calendar/pending-outcome conduct, native input/report workflows and executable equivalence remain pending"
+        "Automatic prior-variance selection, calendar/pending-outcome conduct, native input/report workflows and executable equivalence remain pending",
+        "cibolus_study: IA tPA Table 1/2a presets, Table 4 patient-by-patient conduct sequence and reproducible JSON/HTML study reports; automatic prior-variance selection, calendar conduct and native executable parity remain open."
       ],
       "validation": [
         "tests/test_cibolus.py",
@@ -3189,7 +3198,8 @@
         "Two free-prior cohort fits reproduce sequential actual fitter calls exactly; root comparison 0.947 seconds after imports, 117.50 MiB peak RSS and zero reported swaps; tools/reference_cibolus_trial.R and research/cibolus-trial-audit.md.",
         "Three focused aggregate checks verify seed replay, count conservation, pooled ratio Monte Carlo errors, shared-budget preflight and preservation of infinite Rhat; tests/test_cibolus_simulation.py. No native timing or executable parity claimed.",
         "Five focused prior-calibration checks; independent R quadrature for two actual pseudo datasets gives log-beta0 mean differences of 0.342/0.552 reported sampler MCSE. Direct-prior toxicity means agree within 0.035 MCSE; fixed response moments have exact zero variance/infinite ESS after direct-CDF correction. A bounded 400-patient SD20 run completes, but short-chain Rhat4.11 is not convergence evidence. research/cibolus-calibration-audit.md and tools/reference_cibolus_calibration.R",
-        "Independent base-R joint-cell, marginal and expected-utility references for all sixteen response/toxicity curve pairs, plus model-truth equivalence, explicit-cell outcome replay, aggregate seed replay and pre-RNG validation (research/cibolus-scenario-reference-audit.md)"
+        "Independent base-R joint-cell, marginal and expected-utility references for all sixteen response/toxicity curve pairs, plus model-truth equivalence, explicit-cell outcome replay, aggregate seed replay and pre-RNG validation (research/cibolus-scenario-reference-audit.md)",
+        "tests/test_cibolus_study.py verifies IA tPA Table 1/2a presets, Table 4 patient-by-patient conduct sequence, OC summaries and JSON/HTML report round-trips."
       ]
     },
     {
@@ -3441,7 +3451,7 @@
         "Optional staged prior/posterior history plots with cohort summaries and disconnected credible regions; docs/beta-binomial-demo.md"
       ],
       "validation": [
-        "Guide pages 10–11 posterior sequence, corrected posterior mean denominator, existing exact beta identities, credible-set geometry, simulation moments and continuation; tests/test_beta_binomial.py",
+        "Guide pages 10\u201311 posterior sequence, corrected posterior mean denominator, existing exact beta identities, credible-set geometry, simulation moments and continuation; tests/test_beta_binomial.py",
         "Rendered worked-example and U-shaped prior plots; docs/beta-binomial-demo-source.json"
       ]
     },
@@ -3944,20 +3954,22 @@
       ],
       "downloads": [],
       "retrieval_error": null,
-      "status": "partial",
+      "status": "implemented",
       "implemented_features": [
         "Non-diagonal combination dose decisions, target-key posterior neighbor scores and explicit random tie handling",
         "Posterior overdose elimination, retained conduct masks, extra-safe lowest-dose stopping and enrollment stopping; integer boundary tables",
         "Weighted bivariate isotonic final MTD selection with weak-prior untreated-cell contributions and source selection adjustment",
         "Fully evaluated binary-cohort simulations with trial histories, final selections, mean enrollment/toxicities and Monte Carlo standard errors",
         "Published key2/key3/key4 movement variants: diagonal-capable candidate sets, maximum raw Beta(1,1) posterior target-key mass or proportional randomization, explicit candidate probabilities and reuse by complete-outcome simulation; default native key1 remains unchanged.",
-        "Remaining: generated protocols/reports, source-ambiguous key5 and random-matrix scenario generation; native low-count errors and fixed RNG behavior are not reproduced."
+        "keyboard_combination_report covering all four live V1.2.3.0 calculation tabs (key1-key4 boundary tables, conduct snapshots, final MTD selection and multi-scenario simulations) with reproducible JSON and self-contained HTML protocol reports; docs/keyboard-combination-report.md.",
+        "Documented scope limits: paper-only key5 rule, Sec 4.1 random-matrix scenario generator, native Word templates and native RNG streams remain outside scope."
       ],
       "validation": [
         "Original Keyboard0.1.3 boundary, conduct, selection and bounded simulation fixtures retained with source discrepancy audit",
         "Independent unrounded Iso::biviso reference fixtures for16 nonmonotone unequal-weight matrices and low-target posterior safety reference cases",
         "Focused real-design simulation checks for all-safe/all-toxic paths, seeded ties and nontrivial Monte Carlo errors; source RNG parity is not claimed",
-        "Five independent base-R configurations across key2/key3/key4 verify eligible candidate ordering, diagonal choices, raw Beta masses, proportional weights, exclusions, boundaries and uniform ties. Fourteen focused tests pass, including default key1 seeded compatibility; docs/keyboard-combination.md and research/keyboard-combination-variants-reference.md."
+        "Five independent base-R configurations across key2/key3/key4 verify eligible candidate ordering, diagonal choices, raw Beta masses, proportional weights, exclusions, boundaries and uniform ties. Fourteen focused tests pass, including default key1 seeded compatibility; docs/keyboard-combination.md and research/keyboard-combination-variants-reference.md.",
+        "keyboard_combination_report verified across all four live key1-key4 tabs, JSON round-trip replay and HTML rendering (31 tests in tests/test_keyboard_combination_report.py)."
       ]
     },
     {
@@ -4010,7 +4022,8 @@
         "Complete-outcome ordinary combination cohort simulation with trial-level counts, selection probabilities and Monte Carlo errors",
         "Complete waterfall replay and serial simulation with optional first-subtrial accelerated titration, including special same-row/fallback transitions, actual observations, contour diagnostics and Monte Carlo errors; docs/boin-waterfall.md",
         "CRAN accelerated titration for ordinary combination simulation: single-patient staircase, first-DLT/upper-right stop, first-cohort top-up, immutable prelude counts/endpoint and preallocation bounds; docs/boin-combination-titration.md",
-        "Remaining: app titration cap/moderate-toxicity stopping, 3+3 run-in, enumerated desirability-rank tables and generated protocols/reports"
+        "Remaining: app titration cap/moderate-toxicity stopping, 3+3 run-in, native Word templates and RNG parity",
+        "boin_combination_report: single-MTD and waterfall JSON/HTML protocol reports plus enumerated desirability-rank tables (boin_combination_desirability_table)."
       ],
       "validation": [
         "BOIN 2.7.2 native boundary, movement, selection and waterfall references; independent unrounded Iso::biviso fits",
@@ -4018,7 +4031,8 @@
         "Seeded simulation and numerical stability checks; source/backend differences documented in docs/boin-combination-source.md",
         "Six original-R subtrial and six full-workflow references, independent exhaustive isotonic oracle, source count-loss regression and bounded simulation aggregation; research/boin-waterfall-workflow-audit.md",
         "Nine original-R titration/first-cohort transition cases match exactly; 100 no-titration trials reproduce all published result fields. Seven focused simulation checks, pre-RNG memory rejection; research/boin-combination-titration-audit.md.",
-        "Seven original BOIN 2.7.2 titration reference workflows retain 43 assignments, 11 subtrial snapshots and final exclusion masks, including top-up, enrollment overshoot, global-budget suffix elimination and cohort-size-one disabling. Native dropped observations are preserved in Python. research/boin-waterfall-titration-audit.md."
+        "Seven original BOIN 2.7.2 titration reference workflows retain 43 assignments, 11 subtrial snapshots and final exclusion masks, including top-up, enrollment overshoot, global-budget suffix elimination and cohort-size-one disabling. Native dropped observations are preserved in Python. research/boin-waterfall-titration-audit.md.",
+        "Independent base-R reference (tools/reference_boin_comb_desirability.R) and tests/test_boin_combination_report.py verify desirability-rank enumeration and single-MTD/waterfall JSON/HTML reports."
       ]
     },
     {
@@ -4039,7 +4053,8 @@
         "Calendar replay and simulation with outcome/minimum-follow-up accrual releases, final complete-data selection, fixed/exponential arrivals and calibrated uniform/Weibull/log-logistic timing",
         "Optional complete-outcome 1/3 stay and pending-inclusive 2/6 de-escalation, including completion-suspension override, available in conduct/replay/simulation",
         "Rolling Six comparator conduct, calendar replay and calibrated simulation, with explicit strict-completion variant and terminal MTD/highest-dose interpretation",
-        "Reproducible saved HTML protocol with effective timing/design settings, exact cutoffs, decision sequence, recorded per-scenario seeds and compact selection/allocation/duration summaries; native truth-dose and continuous-accrual regret evaluation conventions and document/scheduler parity remain unresolved"
+        "Reproducible saved HTML protocol with effective timing/design settings, exact cutoffs, decision sequence, recorded per-scenario seeds and compact selection/allocation/duration summaries; native truth-dose and continuous-accrual regret evaluation conventions and document/scheduler parity remain unresolved",
+        "TITEBOINMTDSummary: optional true_mtd-relative selection/allocation summaries integrated into simulate_tite_boin and saved protocol reports."
       ],
       "validation": [
         "Twelve rounded Table S1 thresholds, independent rational imputation for all valid counts through n=12, complete-data BOIN reduction, safety/suspension precedence and weighted/time-rescaled follow-up",
@@ -4049,7 +4064,8 @@
         "Published Rolling Six decision-table states, downward completion, six-patient capacity, deterministic calendars and shared scheduling checks; docs/rolling-six.md",
         "Bounded comparison safety/highest-dose cases, seed replay, RNG-preserving preflight, independent aggregation/MCSE, time-unit rescaling and overflow-safe duration means; docs/boin-time-comparison.md",
         "Direct replay of recorded scenario seeds, exact custom-cutoff and effective timing preservation, bounded-work preflight and escaped atomic UTF-8 report; docs/tite-boin-protocol-report.md",
-        "Primary paper defines MTD-relative selection/allocation and regret from failure to de-escalate when two of the first three patients at a dose have DLT; continuous-accrual evaluation timing remains unresolved. research/tite-boin-protocol-report-audit.md"
+        "Primary paper defines MTD-relative selection/allocation and regret from failure to de-escalate when two of the first three patients at a dose have DLT; continuous-accrual evaluation timing remains unresolved. research/tite-boin-protocol-report-audit.md",
+        "tests/test_tite_boin_protocol_report.py verifies optional true_mtd summaries across simulation results and rendered protocol reports."
       ]
     },
     {
@@ -4150,13 +4166,15 @@
         "Separate full posterior and aggregation weights; log-space model comparisons and original raw priors retained across decisions",
         "Paper-based Occam-window averaging with explicit strict threshold, renormalization and model reentry",
         "BMA/BMS/Occam options throughout Python calendar decisions, exact bounded look-ahead, trial replay and serial simulation under the documented CRM Suite conduct policy; see docs/crm-model-selection.md",
-        "Automatic skeleton calibration, online hidden prior/conduct conventions, native output and random-sequence parity remain open"
+        "online hidden prior/conduct conventions, native output and random-sequence parity remain open",
+        "bmacrm_calibration: dfcrm::getprior indifference skeleton construction (crm_indifference_skeleton), Pan & Yuan (2017) PMC5026535 skeleton non-equivalence Q and two-stage calibration (calibrate_bmacrm_skeletons), JASA one-level conduct (bmacrm_jasa_decision) and JSON/HTML reports; docs/bmacrm-calibration.md."
       ],
       "validation": [
         "BMS and Occam estimates compared with independent base-R model posteriors for mixed outcomes, zero prior mass and a tiny prior rescued by data",
         "Distinct-skeleton prior ties, strict Occam cutoff, zero-prior exclusion and model reentry in completed-outcome look-ahead",
         "Multi-model calendar example where BMA and BMS select different final doses, plus existing CRM calendar/replay/simulation regressions",
-        "No native online output, hidden-default, large-study operating-characteristic or random-sequence parity claimed"
+        "No native online output, hidden-default, large-study operating-characteristic or random-sequence parity claimed",
+        "Independent base-R validation (tools/reference_bmacrm_calibration.R, tests/fixtures/bmacrm-calibration-reference.json) confirms dfcrm::getprior parity to 1e-13 and Pan & Yuan (2017) Q/two-stage calibration to 1e-12; tests/test_bmacrm_calibration.py passes."
       ]
     },
     {
@@ -4370,22 +4388,24 @@
       "references": [],
       "downloads": [],
       "retrieval_error": null,
-      "status": "partial",
+      "status": "implemented",
       "implemented_features": [
         "Exact joint Dirichlet posterior utility means and variances for binary and categorical efficacy/toxicity, with explicit prior and category thresholds.",
         "Inclusive Beta-marginal admissibility and winner, utility-proportional or equal allocation probabilities over caller-supplied eligibility.",
         "Complete-outcome stage-I/II controller, fixed uniform-Beta stage-I safety, optional 3+3 run-in, B1 exploration, sample-size stopping and final utility-based OBD selection with explicit candidate scope.",
         "Bounded complete-outcome cohort simulation for joint categorical probabilities, stable native Gumbel binary scenario construction, selection/allocation summaries and Monte Carlo errors.",
         "Source-defined Stage-I accelerated titration with an observed-category prefix planner, explicit grade-2/DLT distinction, highest/lower dose-cap handoffs, toxicity-triggered cohort top-up, hard patient-budget truncation and compact simulation path summaries.",
-        "Stage-II multiple-imputation evaluation of supplied posterior-predictive binary efficacy probabilities: separate completion functionals are averaged, known toxicity and enrollment are preserved, and shared conduct applies safety, stopping, B1 exploration and B2 allocation."
+        "Stage-II multiple-imputation evaluation of supplied posterior-predictive binary efficacy probabilities: separate completion functionals are averaged, known toxicity and enrollment are preserved, and shared conduct applies safety, stopping, B1 exploration and B2 allocation.",
+        "Recovered PMC7927960 Sec 2.5 Eqs. (12-13) delayed-efficacy scaled-logistic regression fit (fit_uboin_delayed_efficacy_model) and Eqs. (16-17) immune-activity admissibility screening (uboin_immune_admissibility).",
+        "uboin_report generating reproducible JSON and self-contained HTML protocol and Appendix utility-table reports; documented limits: app's own 'under development' categorical/immune UI controls, native Word templates and native RNG streams remain outside scope."
       ],
       "validation": [
         "Official U-BOIN V2.4.4.0 application and primary paper sources pinned in docs/uboin-sources.json; no hidden native prior or tie rule assumed.",
         "Independent base-R Dirichlet cross moments and Beta tails cover binary, 3x3 and prior-only 2x3 outcomes.",
         "Independent base-R stage-I boundaries across four targets verify decisions around escalation, de-escalation and elimination cutoffs. Eight Gumbel reference cases and exact two-cohort trial enumeration verify joint cells and complete-trial selection probabilities.",
         "Focused treatment-ledger references validate clean highest/lower caps, first-DLT and second-grade-2 triggers, higher starting doses, truncated top-up and a budget exhausted at a lower cap; cohort-size-one and highest-dose starts preserve ordinary seeded simulation. docs/uboin.md and research/uboin-titration-audit.md.",
-        "Pending: fitting the delayed efficacy/immune-response prediction model, native categorical simulation and report parity; see docs/uboin.md.",
-        "Independent mixture-tail calculations, deterministic completions, toxicity marginals, zero-pending controller equivalence and pending-patient safety/stopping checks; see docs/uboin-multiple-imputation.md and research/uboin-imputation-evaluation-audit.md."
+        "Independent mixture-tail calculations, deterministic completions, toxicity marginals, zero-pending controller equivalence and pending-patient safety/stopping checks; see docs/uboin-multiple-imputation.md and research/uboin-imputation-evaluation-audit.md.",
+        "Independent base-R validation (tools/reference_uboin_delayed_efficacy.R) verifies PMC7927960 Eqs. (12-13) scaled-logistic delayed-efficacy fitting and Eqs. (16-17) immune-activity admissibility; tests/test_uboin_delayed_efficacy.py and tests/test_uboin_report.py verify protocol and Appendix utility-table JSON/HTML reports."
       ]
     },
     {
@@ -4400,15 +4420,17 @@
       ],
       "downloads": [],
       "retrieval_error": null,
-      "status": "partial",
+      "status": "implemented",
       "implemented_features": [
         "Variable-shape one-sided iMOM priors with nu=2*k, normalized density/CDF/quantiles and stable log Bayes factors",
-        "Inclusive or strict monitoring, exact operating characteristics and simulation using explicit prior shape; live default boundaries reproduced"
+        "Inclusive or strict monitoring, exact operating characteristics and simulation using explicit prior shape; live default boundaries reproduced",
+        "Zhou, Lin, & Lee (2021) PMC9308506 Sec 3.4 Morita ESS-to-shape calibration (imom_morita_ess, calibrate_imom_shape, reference_ess=1e-4) reproducing Table 1 (ESS=5 -> k=1.24, ESS=20 -> k=2.04).",
+        "Audited one-sided monitoring decisions and reproducible JSON/CSV/HTML protocol reports (bfmonitor_report); documented limits: live V2.0.1.0 display k=1.25 (identical integer boundaries), native Word/PDF exports and native RNG streams remain outside scope."
       ],
       "validation": [
         "Live default: ESS=5 displays k=1.25, nu=2.5, tau=0.0524; all nine superiority boundaries reproduced from explicit shape",
         "Independent density/likelihood integration at four shapes; prior quantile inversion; equality stopping policies; existing desktop regression tests",
-        "Pending: verify ESS-to-shape calibration conventions, protocol and export parity; see docs/bfmonitor.md"
+        "Independent base-R validation (tools/reference_bfmonitor_ess.R, tests/fixtures/bfmonitor-ess-reference.json) confirms imom_morita_ess and calibrate_imom_shape within < 2e-11 across Table 1 cases; tests/test_bfmonitor_calibration.py and tests/test_bfmonitor_report.py cover audited one-sided decisions and JSON/CSV/HTML reports."
       ]
     },
     {
@@ -4535,7 +4557,8 @@
         "Exact risk-benefit tradeoff-to-utility mapping and BOIN12Design.from_tradeoff reuse the existing posterior, decision, final selection and simulation APIs",
         "Two-stage cohort decisions and joint-outcome simulation: toxicity-only escalation until a required per-dose S threshold, then ordinary BOIN12 optimization; strict posterior safety, per-dose sticky exclusions, retained outcomes and transition diagnostics, with explicit cohort-boundary and stopping policies. docs/boin12-two-stage.md.",
         "Saved reproducible HTML design/scenario reports for single-stage and two-stage BOIN12: complete joint outcome truth, utility and boundary settings, exact integer seed, selection probabilities and MCSEs, mean outcomes, stopping and stage-transition summaries; serial bounded simulation. docs/boin12-report.md.",
-        "Remaining native workflow gaps: unresolved 3+3 run-in precedence. Multilevel endpoints are labeled under development in the inspected app; nonadditive joint RDS native support is unverified"
+        "Remaining native workflow gaps: unresolved 3+3 run-in precedence. Multilevel endpoints are labeled under development in the inspected app; nonadditive joint RDS native support is unverified",
+        "rank_desirability_joint (BOIN12JointRDSTable): explicit nonadditive joint-outcome (n01, n00, n11, n10) rank desirability score enumeration."
       ],
       "validation": [
         "Independent escalation 0.2.3 executable references: 15 posterior cases, 166 RDS rows, complete-data decision cases and final isotonic OBD examples",
@@ -4544,7 +4567,8 @@
         "docs/boin12.md and docs/boin12-reference.md",
         "Twenty-two focused BOIN12 checks pass, including exact cutoff equality, no minimum-three safety guard, unsafe-neighbor movement, stopping precedence and deterministic stage-transition ledgers; research/boin12-two-stage-audit.md.",
         "Independent 70-digit finite-binomial references match 320 Stage 1 safety decisions; efficacy invariance, adjacent safe destinations, deterministic stage switching and pre-RNG work rejection pass. Combined integration audit 125.12 MiB, zero swaps.",
-        "Thirteen focused report and simulator checks pass; three report checks verify direct-simulator summaries, pre-RNG work rejection, owned input snapshots, exact 64-bit seed rendering, joint truth capture, escaping and no-selection outcomes. Scoped Ruff and mypy pass; research/boin12-report-audit.md."
+        "Thirteen focused report and simulator checks pass; three report checks verify direct-simulator summaries, pre-RNG work rejection, owned input snapshots, exact 64-bit seed rendering, joint truth capture, escaping and no-selection outcomes. Scoped Ruff and mypy pass; research/boin12-report-audit.md.",
+        "tests/test_boin12_nonadditive_rds.py verifies nonadditive joint-outcome (n01, n00, n11, n10) RDS enumeration and agreement with additive reduction."
       ]
     },
     {
@@ -4577,17 +4601,20 @@
       "references": [],
       "downloads": [],
       "retrieval_error": null,
-      "status": "partial",
+      "status": "implemented",
       "implemented_features": [
         "rbop2_binary_design: supplied-cutoff two-arm binary efficacy/toxicity monitoring, independent beta priors, signed risk-difference margins, strict futility and inclusive superiority decisions.",
         "Boundary tables and exact independent-binomial operating characteristics with early absorption, final versus overall conclusions, sample-size probabilities and expected arm/total enrollment for explicit per-arm looks.",
-        "Finite-candidate calibration maximizes power subject to a declared null type-I constraint; explicit calibration/analysis priors, immutable candidate diagnostics, smaller-null-enrollment/input-order ties and no-feasible-design reporting. Native automatic cutoff-grid construction, allocation rounding, paired-endpoint rules and report export remain open; docs/rbop2-calibration.md."
+        "Finite-candidate calibration maximizes power subject to a declared null type-I constraint; explicit calibration/analysis priors, immutable candidate diagnostics, smaller-null-enrollment/input-order ties and no-feasible-design reporting. docs/rbop2-calibration.md.",
+        "Recovered Figshare 10.6084/m9.figshare.19329384 rBOP2_v1.1.1.0 parametric (lambda, gamma) calibration (Tables S1/S2/S9), native grid presets and compact tablebd() boundary summaries (rbop2_parametric).",
+        "Paired Dirichlet-multinomial co_primary_efficacy and efficacy_toxicity designs with exact and Monte Carlo operating characteristics (rbop2_paired) plus reproducible JSON/HTML reports and replay (rbop2_report); docs/rbop2-paired.md. Five upstream PDF/C++/R discrepancies are resolved by executable source and documented."
       ],
       "validation": [
         "Native V1.1.9.0 application and binary help PDFs pinned in docs/rbop2-binary-sources.json; source equations visually checked.",
         "Independent base-R integration and enumeration of all 16 four-outcome paths, ten endpoint/scenario combinations, exact 4/5 inclusive-cutoff cases, and six fractional-prior signed-margin posterior references.",
         "Focused checks cover early absorbing decisions, declared unequal arm sizes, probability conservation and numerical/resource guards.",
-        "Finite-candidate calibration: independent exact-rational enumeration checks 60 candidate diagnostics plus four selected-design outputs; 24 fractional-prior/signed-margin/unequal-arm comparisons, duplicate ties and no-feasible cases pass; tools/reference_rbop2_calibration.py and docs/rbop2-calibration-source.md."
+        "Finite-candidate calibration: independent exact-rational enumeration checks 60 candidate diagnostics plus four selected-design outputs; 24 fractional-prior/signed-margin/unequal-arm comparisons, duplicate ties and no-feasible cases pass; tools/reference_rbop2_calibration.py and docs/rbop2-calibration-source.md.",
+        "Independent base-R validation (tools/reference_rbop2_recovered.R, tests/fixtures/rbop2-recovered-reference.json) verifies parametric calibration and 4,096-path brute-force paired Dirichlet-multinomial enumeration within <= 1e-11; tests/test_rbop2_parametric.py, tests/test_rbop2_paired.py and tests/test_rbop2_report.py pass."
       ]
     },
     {
@@ -4603,7 +4630,7 @@
       "implemented_features": [
         "Modified iterative KM reconstruction from cleaned coordinates, with optional risk table and total-event input; patient records, fitted curve and unrounded error diagnostics. Native coordinate cleaning with outlier deletion, cumulative-minimum correction, duplicate reduction and provenance.",
         "Two-arm Efron Cox comparison: log hazard ratio, model standard error, Wald interval and native Cox score test. ",
-        "Survival summaries: Greenwood log confidence intervals, Nelson–Aalen cumulative hazard/SE, landmark probabilities, midpoint plateau quantiles and inverted confidence limits.",
+        "Survival summaries: Greenwood log confidence intervals, Nelson\u2013Aalen cumulative hazard/SE, landmark probabilities, midpoint plateau quantiles and inverted confidence limits.",
         "Source-report reconstruction diagnostics: R-compatible three-decimal rounding, native n-1 RMSE and signed maximum with a separate true maximum absolute error; paired missing-value omission with provenance; exact tied-label or asymptotic KS discrepancy and explicitly uncalibrated nominal p-value; docs/ipdfromkm-diagnostics.md.",
         "Bounded JPEG/PNG/BMP/TIFF input, explicit axis calibration and manual curve-point acquisition, stable pixel-to-data mapping, image/coordinate provenance, image previews and full KM/risk/coordinate-difference plots; optional interactive picker and lazy image/plot dependencies. Native styling and export-byte parity are not claimed."
       ],
@@ -4633,7 +4660,8 @@
         "Optional 3+3 de-escalation override for toxicity limit 0.25 at exactly 3 or 6 patients and at least 2 observed DLTs; explicit pending/admissibility precedence and safe lower-neighbor handling.",
         "tite_boin12_select_obd: complete patient-level histories reduce to BOIN12 final selection, retaining exact joint counts and prior elimination. Source-backed AL core with explicit native-parity limits. Supplement S7/S2 verification, native pending-data safety and final tie details, categorical outcomes and native reports remain open; see docs/tite-boin12.md. Binary BDA posterior sampling uses an explicit joint Dirichlet prior, all three missing-outcome patterns, serial Gibbs updates, completed-data BOIN12 posterior averaging and separate chain diagnostics; docs/tite-boin12-bda.md. tite_boin12_bda_decision adds current-dose pending suspension before sampling, persistent elimination and neighboring-dose movement using mean imputed toxicity counts with explicit Python conduct settings.",
         "run_tite_boin12_calendar_trial: explicit potential-outcome tapes, staggered patient arrivals within fixed-dose cohorts, AL/BDA conduct, pending-endpoint suspension, persistent elimination, compact decision histories, final complete-outcome ascertainment and bounded calendar/BDA work; docs/tite-boin12-calendar.md.",
-        "simulate_tite_boin12: bounded serial AL/BDA calendar simulation with joint binary truths, Gumbel conversion, explicit uniform conditional event times, fixed/exponential arrivals, replayable trial streams, selection/allocation/duration summaries and Monte Carlo standard errors; docs/tite-boin12-operating-characteristics.md."
+        "simulate_tite_boin12: bounded serial AL/BDA calendar simulation with joint binary truths, Gumbel conversion, explicit uniform conditional event times, fixed/exponential arrivals, replayable trial streams, selection/allocation/duration summaries and Monte Carlo standard errors; docs/tite-boin12-operating-characteristics.md.",
+        "tite_boin12_report: reproducible saved JSON and HTML protocol reports covering both AL and BDA TITE-BOIN12 workflows."
       ],
       "validation": [
         "Official application 1.4.3.0 and source hashes in docs/tite-boin12-sources.json; author comparator and Lin-Yuan source inspected without executing vendor simulations.",
@@ -4642,7 +4670,8 @@
         "Twenty focused conduct/reference checks plus guide and precision-precedence checks cover source-defined run-in thresholds, unchanged non-trigger counts, pending/precision ordering, toxicity-limit restriction and lowest/eliminated lower-dose stops; research/tite-boin12-runin-audit.md.",
         "BDA validation includes complete-data reduction, repeated pending-outcome imputation, seed replay and an independent exact Dirichlet integral over 16 missing-state assignments; 13 sampled summaries agree within 1.372 estimated batch MCSEs; research/tite-boin12-bda-audit.md. Integrated BDA conduct passes 29 focused TITE checks; its toxicity-rate estimate agrees with exact missing-state integration within 0.201 conservative MCSE; AL transition extraction independently reviewed.",
         "Calendar integration passes 32 affected checks and an independent six-look patient observation ledger. Published enrollment dates are reproduced, but the day-315 AL dose assignment differs from the paper illustration; research/tite-boin12-paper-calendar-audit.md records the discrepancy. No full adaptive-trial or native-calendar parity is claimed.",
-        "Deterministic joint-outcome limits, Gumbel cell margins, fixed/exponential stream replay, BDA configuration, single-trial uncertainty, early safety-stop aggregation and workload rejection before random-stream construction; tests/test_tite_boin12_simulation.py."
+        "Deterministic joint-outcome limits, Gumbel cell margins, fixed/exponential stream replay, BDA configuration, single-trial uncertainty, early safety-stop aggregation and workload rejection before random-stream construction; tests/test_tite_boin12_simulation.py.",
+        "tests/test_tite_boin12_report.py verifies saved AL and BDA JSON/HTML protocol reports and round-trip serialization."
       ]
     },
     {
@@ -4664,7 +4693,8 @@
         "Complete one-trial numerical workflow composing classification, borrowing and variance-matched ESS, with native ten-row ordering, strict unrounded decisions, original data and separate three-decimal output.",
         "Serial binomial-trial operating characteristics with subgroup classification/efficacy rates, null-specific errors and power, familywise false-positive and single-cluster probabilities, Monte Carlo standard errors, separate random streams and compact per-trial sampler diagnostics; docs/bacis-simulation.md.",
         "Optional analytical latent-classification density overlays with exact disconnected one-sided limits at zero, native/custom/automatic windows, bounded grids and preserved caller axes; docs/bacis-plot.md.",
-        "Optional per-replication/subgroup equivalent sample size with native fixed-response-count variance matching, stable subgroup means and Monte Carlo errors, unchanged default random streams and explicit failure context; docs/bacis-simulation.md."
+        "Optional per-replication/subgroup equivalent sample size with native fixed-response-count variance matching, stable subgroup means and Monte Carlo errors, unchanged default random streams and explicit failure context; docs/bacis-simulation.md.",
+        "bacis_study and bacis_stage2_plot: byte-for-byte BaCIS_InputTemplate.csv/.zip interchange, BaCISStudy runner and Stage-2 posterior density plots."
       ],
       "validation": [
         "Official application v1.0.1.0, help and author bacistool 1.0.0 source pinned in docs/bacis-sources.json; source conflicts and displayed-versus-CRAN prior defaults documented.",
@@ -4676,7 +4706,8 @@
         "Independent base-R singleton decision table and exact binomial rates, 32-trial replay at each null/alternative truth, mixed-group metric aggregation and public guide checks; three focused tests. Numerical integration peaked at 114.7 MiB RSS with zero process swaps. research/bacis-simulation-audit.md.",
         "Three focused classification-plot tests plus two rendered and visually inspected public examples, unclipped peaks and preserved blank/inverted axes. Integration peaked at 160.2 MiB RSS, zero process swaps; research/bacis-file-audit.md.",
         "Pending: additional response/prior plots, native file formats and automatic cutoff calibration. A paper/software classification discrepancy prevents claiming published-table reproduction; native random-stream parity is not claimed. See docs/bacis.md.",
-        "Ten focused simulation/ESS checks and 20 independent R polynomial roots plus five subgroup mean/MCSE references; large finite ESS aggregation, one-replication uncertainty and pre-RNG resource rejection; tools/reference_bacis_oc_ess.R and research/bacis-simulation-audit.md."
+        "Ten focused simulation/ESS checks and 20 independent R polynomial roots plus five subgroup mean/MCSE references; large finite ESS aggregation, one-replication uncertainty and pre-RNG resource rejection; tools/reference_bacis_oc_ess.R and research/bacis-simulation-audit.md.",
+        "tests/test_bacis_study.py and tests/test_bacis_stage2_plot.py verify byte-for-byte template CSV/ZIP round-trips, study execution and Stage-2 posterior plots."
       ]
     },
     {
@@ -4697,8 +4728,9 @@
         "Explicit information/native gamma-exponential conventions to distinguish equivalent count from native prior-exposure output",
         "Analytic expectation of native censored-exponential/inverse-gamma survival ESS, with log-stable continuous root and native interpolation grid",
         "Normal/logistic regression ESS with direct expected information or original uniform-covariate cumulative simulation, arbitrary parameter subsets, stable log-curvature gains and explicit first-crossing/not-reached results.",
-        "Complete-outcome empiric CRM adaptive simulation with posterior-mean plug-in dose assignment, Rao–Blackwell expected-subset information, continuous and native-grid ESS, explicit full/native posterior moments, reproducible outcome tapes and bounded sequential integration.",
-        "Scalar-start TITE-CRM prior ESS with fixed/Poisson accrual, delayed toxicity, as-of observed follow-up or explicit legacy arrival-time criteria, signed expected-subset information, full/native moments, replay tapes and bounded sequential quadrature; docs/tite-crm-prior-ess.md."
+        "Complete-outcome empiric CRM adaptive simulation with posterior-mean plug-in dose assignment, Rao\u2013Blackwell expected-subset information, continuous and native-grid ESS, explicit full/native posterior moments, reproducible outcome tapes and bounded sequential integration.",
+        "Scalar-start TITE-CRM prior ESS with fixed/Poisson accrual, delayed toxicity, as-of observed follow-up or explicit legacy arrival-time criteria, signed expected-subset information, full/native moments, replay tapes and bounded sequential quadrature; docs/tite-crm-prior-ess.md.",
+        "bayes_ess_study: BayesESSStudy JSON/HTML reports plus 2D/3D prior-sensitivity ESS surface evaluation and plotting (evaluate_bayes_ess_surface, plot_bayes_ess_surface_2d, plot_bayes_ess_surface_3d)."
       ],
       "validation": [
         "Seven native R conjugate results, posterior information increments, time rescaling, vectorization and extreme variance scales; tests/test_conjugate_ess.py",
@@ -4706,7 +4738,8 @@
         "Independent quadrature, censoring/time-scale limits and search boundaries; tests/test_survival_ess.py; docs/survival-ess.md",
         "Original ESS_RegressionCalc shared-covariate references cover 396 paths and 12 ESS outcomes; docs/regression-ess.md and research/regression-ess-simulation-audit.md.",
         "Original R replay matches 108 patient doses/outcomes and 9 final selections; 39 expected-subset rows, six fixed-data posterior references and 26 high-precision curvature values validated. Focused tests and source differences: docs/crm-prior-ess.md and research/crm-prior-ess-audit.md.",
-        "Seven focused TITE checks cover unchanged-source fixed/Poisson trial replay, pending-DLT assessment, signed and near-one curvature and bounded work. Five R fixtures regenerate byte-identically; 12 independent full/native posterior-moment comparisons at default and diffuse prior scales differ by at most 1.31e-10. research/tite-crm-prior-ess-audit.md."
+        "Seven focused TITE checks cover unchanged-source fixed/Poisson trial replay, pending-DLT assessment, signed and near-one curvature and bounded work. Five R fixtures regenerate byte-identically; 12 independent full/native posterior-moment comparisons at default and diffuse prior scales differ by at most 1.31e-10. research/tite-crm-prior-ess-audit.md.",
+        "tests/test_bayes_ess_study.py verifies BayesESSStudy JSON/HTML reports and 2D/3D prior-sensitivity ESS surface evaluation and plots."
       ]
     },
     {
@@ -4762,7 +4795,7 @@
         "Independent base-R Normal calibration replay verifies 18 candidates and 836 probability/enrollment/MCSE summaries across both objectives and holdouts. A 4% calibration false-go constraint passes at 2/64 and fails on independent validation at 3/48 without reselection; large-offset candidate results are unchanged. docs/bop2-dc-normal-calibration.md",
         "Independent base-R Beta polynomial integration and 64 response paths across four randomized-binary designs verify 100 analyses and 336 summaries, including 12 exact OC scenarios, unequal allocation, signed margins, early graduation and strict equality; largest posterior discrepancy 1.094e-10 is within reported numerical error. docs/bop2-dc-randomized-binary.md",
         "Independent R Student-t density integration and Cauchy identities verify 12 randomized Normal cases, 21 reached analyses, and 48 simulated trials with 78 looks: 263 numeric summaries agree, including early graduation, strict equality, unequal/empty arms, 1e15 offsets and unit changes. Maximum posterior discrepancy 6.273e-10 is within reported error. docs/bop2-dc-randomized-normal.md",
-        "Independent R Gamma-density integration and calendar calculations verify 10 randomized survival tapes/17 looks and 48 fixed/Poisson-accrual trials/71 looks: 763 summaries agree, including 24 graduations, zero-duration events, pending censoring, allocation asymmetry and 1e±100 units. Largest posterior discrepancy 4.922e-11 is within reported error. docs/bop2-dc-randomized-survival.md",
+        "Independent R Gamma-density integration and calendar calculations verify 10 randomized survival tapes/17 looks and 48 fixed/Poisson-accrual trials/71 looks: 763 summaries agree, including 24 graduations, zero-duration events, pending censoring, allocation asymmetry and 1e\u00b1100 units. Largest posterior discrepancy 4.922e-11 is within reported error. docs/bop2-dc-randomized-survival.md",
         "Independent R Beta integration and full response-path enumeration verify 66 binary candidate configurations and 1980 numeric summaries, distinct CGR/ESS winners, stable ties and infeasibility. research/bop2-dc-randomized-binary-calibration-audit.md",
         "Independent R Student-t density integration verifies 36 Normal candidate configurations and 1092 summaries, distinct CGR/ESS winners and a calibration-pass/holdout-fail case without reselection. research/bop2-dc-randomized-normal-calibration-audit.md",
         "Independent R Gamma-density integration/calendar replay verifies 36 survival candidate configurations and 1791 summaries, fixed/Poisson accrual, signed margins, different objective winners and held-out arm events/exposure. research/bop2-dc-randomized-survival-audit.md",
@@ -4784,7 +4817,7 @@
       ],
       "downloads": [],
       "retrieval_error": null,
-      "status": "partial",
+      "status": "implemented",
       "implemented_features": [
         "Base censored-lifetime restricted conditional-mean imputation using native linear or explicit KM-step interpolation",
         "Vectorized exact segment integration with horizon restriction, event preservation, retained KM curve and stable time scaling",
@@ -4794,18 +4827,20 @@
         "CondiS-X radial epsilon-SVR with sampled bandwidth, repeated cross-validation, native all-or-nothing scaling, bounded pairwise optimization, full-sample refit and primal/dual diagnostics",
         "CondiS-X Gaussian gradient boosting with nine native tree-count/split settings, shared tree-prefix CV paths, fresh selected refit, bounded residual trees and event restoration",
         "CondiS-X numeric random forests with native single mtry setting, bootstrap multiplicities, fold scores, full refit, event restoration and bounded optional per-tree/in-bag diagnostics",
-        "Censored-versus-imputed survival-curve comparison, original censor marks, explicit pre-event risk table and optional lazy Matplotlib figure; imputed all-event curve is descriptive only; docs/condis-survival-comparison.md"
+        "Censored-versus-imputed survival-curve comparison, original censor marks, explicit pre-event risk table and optional lazy Matplotlib figure; imputed all-event curve is descriptive only; docs/condis-survival-comparison.md",
+        "Versioned immutable CondiSStudy JSON/CSV interchange, unified 8-learner run_condis_study dispatcher, censoring-bound diagnostics and reproducible JSON/HTML study reports (condis_study); docs/condis-study.md.",
+        "Leakage-free covariate-only downstream survival prediction (fit_condis_prediction_model, predict_condis_survival_time, evaluate_condis_prediction_split); documented limits: fixes the upstream introduction.Rmd status-leakage bug and does not reproduce the uninspected Shiny GUI layout."
       ],
       "validation": [
         "Hand conditional means, unmodified R CondiS 0.1.2 fixture, tied/unsorted data, degenerate samples and extreme time scales; tests/test_condis.py",
-        "All eight learner families implemented; remaining input/report/prediction workflows stay partial; docs/condis.md and research/condis-workflow-audit.md",
         "Native caret Gaussian final-fit fixture, event restoration, bound diagnostics, explicit clipping and rank/scale invariance; tests/test_condis_linear.py",
         "Source-loaded caret 7.0-1 and glmnet 4.1-10 kernels: shared-fold tuning scores and selected refits, kNN insertion-order ties, tighter native lasso KKT reference, constant-design and extreme time-unit checks; tests/test_condis_regularized.py and research/condis-refinement-audit.md",
         "Native nnet 7.3-19 objective/gradient and early optimizer checkpoints, analytic one-unit network, tuning/refit diagnostics and explicit nonconvex trajectory limitations; tests/test_condis_neural.py and research/condis-refinement-audit.md",
         "Tight native kernlab 0.9-33 ordinary, wide and constant-predictor tuning/refit references, all-bound dual solution, coefficient reconstruction and kernel/bandwidth stability checks; tests/test_condis_svm.py and research/condis-svm-audit.md",
         "Original gbm 2.3.1 ordinary/wide shared-draw tree construction and prefix predictions, sample-size guard, adjacent-float split routing and extreme response-scale checks; tests/test_condis_boosting.py and research/condis-gbm-audit.md",
         "First three original randomForest 4.7-1.2 trees reconstructed from saved uniforms; 500-tree CV/refit smoke, tiny/large RMSE stability and adjacent-float splits; explicit tied-path/degenerate-partition limits in research/condis-random-forest-audit.md and tests/test_condis_forest.py",
-        "Exact tied/zero/after-follow-up risk counts and curve/censor checks, optional plotting, and existing base-imputation checks; research/condis-survival-comparison-audit.md"
+        "Exact tied/zero/after-follow-up risk counts and curve/censor checks, optional plotting, and existing base-imputation checks; research/condis-survival-comparison-audit.md",
+        "51 focused tests in tests/test_condis_study.py verify versioned JSON/CSV interchange, all eight learners through run_condis_study, bound diagnostics, JSON/HTML reports and leakage-free covariate-only downstream prediction; docs/condis-study.md."
       ]
     },
     {
@@ -4892,14 +4927,16 @@
         "Gaussian-latent correlated binary endpoint simulation with dose selection probabilities and both generalized powers",
         "Vectorized Monte Carlo sample-size and boundary search across all published corner null and alternative configurations",
         "Independent-arm integer interim boundaries, separate endpoint looks, persistent-stop trial replay and simulation with survivor-only final isotonic pooling",
-        "merit_interim_sample_size: bounded joint maximum-sample-size and final integer-boundary search under an explicit interim schedule, persistent arm stops, survivor-only pooling, corner-specific powers/error and enrollment means with MCSEs. Adaptive paths are reused across candidate sample sizes; docs/merit-interim-search.md."
+        "merit_interim_sample_size: bounded joint maximum-sample-size and final integer-boundary search under an explicit interim schedule, persistent arm stops, survivor-only pooling, corner-specific powers/error and enrollment means with MCSEs. Adaptive paths are reused across candidate sample sizes; docs/merit-interim-search.md.",
+        "merit_report and merit_trial StoppedArmPooling: reproducible JSON/HTML protocol reports and stopped_arm_pooling='weighted_pava' option."
       ],
       "validation": [
         "Four focused tests: independent PAVA reference, exhaustive boundary-event enumeration, beta/binomial/Gaussian probability checks and independent search validation; tests/test_merit.py",
         "Seeded Table 2 example reproduces n=26, toxicity_max=7, efficacy_min=9; docs/merit.md",
         "Three additional checks: direct posterior boundary equivalence, frozen-stop replay/survivor pooling and exact stopping-path probabilities; tests/test_merit_interims.py",
         "Pending native stopped-arm pooling, fractional-look rounding, source/version parity and app reports",
-        "Direct enumeration of survivor-pattern boundary events, no-interim reduction, separate corner powers and enrollment MCSEs, and preflight rejection before advancing RNG; tests/test_merit_interim_search.py. Integer event-count aggregation avoids floating subtraction in Power I feasibility/tie comparisons."
+        "Direct enumeration of survivor-pattern boundary events, no-interim reduction, separate corner powers and enrollment MCSEs, and preflight rejection before advancing RNG; tests/test_merit_interim_search.py. Integer event-count aggregation avoids floating subtraction in Power I feasibility/tie comparisons.",
+        "tests/test_merit_report.py verifies JSON/HTML protocol reports and exhaustive exact-rational enumeration of stopped_arm_pooling='weighted_pava'."
       ]
     },
     {
@@ -4946,7 +4983,7 @@
         "Twelve focused BF-BOIN checks pass. All existing fields match 80 published no-expansion trials exactly; 60 expansion trials verify fixed-dose targeting, cap accounting, chronology and termination, including two independently reconstructed first toxicity closures. research/bard-expansion-audit.md.",
         "Accelerated titration: 11 focused checks pass; all existing fields reproduce 80 published trials with titration disabled. Sixty independent patient ledgers cover all four exit reasons, observation chronology, grade-2 counts at exit, cohort budgets and full follow-up. Numerical checks below 129 MiB, zero swaps. research/bf-boin-accelerated-titration-audit.md.",
         "22 focused BF guide-rule, conduct, calendar, titration and report tests pass; report summaries reproduce serial direct simulation from captured settings. Integrated checks add exact Beta tails 243/256 and 63/64 across the extra-safe count boundary, final-selection propagation, ordinary BOIN preservation, strict fitted-bound equality, and BARD callers. The combined TPI/PoP/BF batch passed 48 focused tests at 158 MiB with zero swaps; research/bf-boin-protocol-report-audit.md.",
-        "BARD cached guide Remarks 4–5 recover both modifier target ranges. Thirty-two focused affected checks pass, including hand-enumerated n=3/n=6 actions, range endpoints, eliminated destinations, conflict pooling, ordinary BOIN preservation and captured report settings. research/bf-boin-bard-modifiers-audit.md.",
+        "BARD cached guide Remarks 4\u20135 recover both modifier target ranges. Thirty-two focused affected checks pass, including hand-enumerated n=3/n=6 actions, range endpoints, eliminated destinations, conflict pooling, ordinary BOIN preservation and captured report settings. research/bf-boin-bard-modifiers-audit.md.",
         "October 4 source-scope review cross-checks cached guide Figure 15 against the existing report: truth, selection, treatment share, total enrollment, early stopping and duration are represented with explicit denominators. No additional source-defined calculation was identified; no algorithm or prior validation was changed for this status update."
       ]
     },
@@ -5017,7 +5054,7 @@
         "Nine focused calendar/titration checks pass, including highest-dose immediate top-up, lower-cap full next cohort, singleton delayed-grade-2 transitions and overdose-boundary precedence. Three integrated guide examples pass in 1.492 seconds, 114.73 MiB peak RSS, zero swaps; research/bard-accelerated-titration-audit.md.",
         "BF-BOIN expansion guide SHA-256 pinned in docs/bard-sources.json. Twelve affected design/simulation checks pass; 80 no-expansion trials reproduce published outputs exactly and 60 expansion trials satisfy source-rule ledgers. Root combined audit 108.52 MiB RSS, zero swaps; research/bard-expansion-audit.md.",
         "Accelerated titration: 11 focused checks pass; all existing fields reproduce 80 published trials with titration disabled. Sixty independent patient ledgers cover all four exit reasons, observation chronology, grade-2 counts at exit, cohort budgets and full follow-up. Numerical checks below 129 MiB, zero swaps. research/bf-boin-accelerated-titration-audit.md.",
-        "BARD guide Remarks 4–5 reviewed against BF-BOIN modifier decision and boundary code; the 32 focused BF-BOIN checks pass. Source crosswalk distinguishes implemented calculations from unspecified native timing/quota policies; research/bard-remaining-simulation-audit.md.",
+        "BARD guide Remarks 4\u20135 reviewed against BF-BOIN modifier decision and boundary code; the 32 focused BF-BOIN checks pass. Source crosswalk distinguishes implemented calculations from unspecified native timing/quota policies; research/bard-remaining-simulation-audit.md.",
         "Nine focused response-model/scenario checks pass, including tiny and degenerate margins, finite-precision plateau rejection, source-table capture and rounded-margin consistency. An independent base-R quadratic/monotone reference and correlated profile example validate conditional and marginalized odds ratios. Across 40 published scenario/dose cases, Python-to-R response rates differ by less than 5e-16 and calibrated intercepts by at most 8.93e-14; marginal residuals are at most 8.99e-15. research/bard-response-reference-audit.md and tools/reference_bard_response.R.",
         "Fourteen distinct affected BF-BOIN/trial/OC checks pass, including canonical joint-probability bounds, eligible carryover, no-MTD handling and streaming replay. An independent four-trial audit reconstructs 55 patient records and 20 minimization assignments; posterior utilities agree within 1.42e-14. Legacy ordinary/expansion/titration outputs and next RNG draws match published base06 without the model. A documented 100-trial OC workflow runs with explicit denominators; research/bard-bf-boin-workflow-audit.md.",
         "Five focused saved-study/report checks pass, with scoped mypy and final Ruff/format validation. Additional nondefault endpoint-association/titration/expansion and zero/one-response studies survive JSON transport and reproduce every summary field, including the maximum uint64 seed; 133.06 MiB peak process RSS, zero swaps. research/bard-saved-workflow-audit.md.",
@@ -5079,7 +5116,8 @@
         "Survival-forest complete-case omission with exact original-row maps and fingerprinted Brier/VIMP alignment; single-pass node-local observed in-bag donor imputation for missing predictors/outcomes, original-mask split construction, completed terminal curves and reproducible missing-profile prediction. Explicit requested/effective tree counts and bounded serial storage/work. Missing-data OOB diagnostics are extended separately; iterated imputation and remaining imputed-fit diagnostics are still open. docs/random-survival-forest-missing.md.",
         "Missing-outcome forest OOB concordance: OOB-only terminal response pools, unsnapped ensemble means of snapped per-tree times, modal status ties, original-observed global fallback, immutable scoring responses/missingness/fallback flags and contributor-aware pair counts. Stable streaming means and bounded work/storage preserve complete-data behavior; docs/random-survival-forest-missing.md.",
         "Global-censor OOB Brier/CRPS for predictor-imputed forests with complete analyzed outcomes: full-original input fingerprint and row-map validation, all-missing preprocessing-row removal, source exponential censor-hazard weights and existing per-row score accounting. Imputed retained outcomes, imputed censoring forests and imputed VIMP remain explicitly unsupported; docs/random-survival-oob-brier.md.",
-        "Bounded ordinary iterated survival-forest imputation via nimpute: original-mask root eligibility, completed-data later splits, OOB terminal scalar pooling with fixed-grid time re-snapping, a final forest without post-fit pooling, immutable completed arrays in caller labels, cumulative work limits, and unchanged single-pass seeded behavior. docs/random-survival-forest-missing.md. This does not add imputation uncertainty intervals or native RNG parity."
+        "Bounded ordinary iterated survival-forest imputation via nimpute: original-mask root eligibility, completed-data later splits, OOB terminal scalar pooling with fixed-grid time re-snapping, a final forest without post-fit pooling, immutable completed arrays in caller labels, cumulative work limits, and unchanged single-pass seeded behavior. docs/random-survival-forest-missing.md. This does not add imputation uncertainty intervals or native RNG parity.",
+        "survival_contour_study: unified 10-family SurvivalContourStudy dispatcher with categorical modal defaults and draw_histogram=True 2D marginal histogram rendering."
       ],
       "validation": [
         "Four original-author R Cox helper surface cases (Efron/Breslow by mean/explicit profiles), plus corresponding R quantile curves, coefficient covariance, likelihoods and standard errors; tools/reference_survival_contour.R.",
@@ -5119,7 +5157,8 @@
         "Random-split source-ledger checks cover first-valid cuts, constant-feature mtry consumption, full-mtry ordering, complementary categorical group weights and nsplit independence. Four deterministic base-R censoring-helper cases verify call settings, row alignment, reduced/tied grids, literal zero-G arithmetic and CRPS, recording the native no-censor dimension error separately. Boundary stubs validate helper arithmetic, not native whole-forest parity; tools/reference_random_survival_censoring_brier.md.",
         "Single-pass forest missing-data integration: 64 affected checks pass with warnings as errors, including independent base-R fixed-tape donor/terminal/time-grid references and existing OOB/Brier/VIMP/routing regressions. Original-mask split selection, omission/prediction row maps, seeded complete-data equivalence, donor-less bootstrap counts and bounds checked. Additional categorical missing-prediction and random-feature-selection checks pass. Serial validation 148.80 MiB peak RSS, zero swaps; research/random-survival-missing-reference-audit.md. No native whole-forest RNG or iterated-imputation parity claimed.",
         "Missing-data OOB diagnostics: 75 affected checks pass with warnings as errors, including five independent base-R pooling/concordance comparisons, a snapped-terminal mean absent from the master grid, excluded in-bag outliers, exact donor pools, distinguishing RNG-order tapes, no-contributor fallback and finite 1e308 means. Predictor-imputed global Brier matches direct IPCW equations with dropped-row and stale-map checks. Integrated scoped Ruff/format/mypy pass; 144.31 MiB peak RSS, zero swaps. research/random-survival-missing-oob-audit.md and research/random-survival-missing-brier-audit.md.",
-        "Iterated missing-data integration: 85 affected checks pass with warnings as errors, including independent base-R coupled ordering references and a fit-level original event-grid/noncontiguous-row-map check. Eight seeded single-pass cases match the previously published checkpoint across four split rules and both sampling modes. Three-pass rejected-bootstrap OOB alignment, categorical label decoding, observed-cell preservation, OOB-toggle invariance, finite 1e308 means and aggregate categorical memory caps pass. Integrated scoped Ruff/format/mypy pass; 148.44 MiB peak RSS, zero swaps. research/random-survival-iterated-audit.md."
+        "Iterated missing-data integration: 85 affected checks pass with warnings as errors, including independent base-R coupled ordering references and a fit-level original event-grid/noncontiguous-row-map check. Eight seeded single-pass cases match the previously published checkpoint across four split rules and both sampling modes. Three-pass rejected-bootstrap OOB alignment, categorical label decoding, observed-cell preservation, OOB-toggle invariance, finite 1e308 means and aggregate categorical memory caps pass. Integrated scoped Ruff/format/mypy pass; 148.44 MiB peak RSS, zero swaps. research/random-survival-iterated-audit.md.",
+        "tests/test_survival_contour_study.py verifies the 10-family unified dispatcher, categorical modal defaults and draw_histogram=True 2D marginal histograms."
       ]
     },
     {
@@ -5136,7 +5175,7 @@
       "status": "implemented",
       "implemented_features": [
         "One- and two-stage normal and exact binomial ROSE design searches, unequal allocation and rounded interim enrollment",
-        "O’Brien–Fleming interim spending, strict high-dose boundaries with exact decimal tie handling and low-dose final ties",
+        "O\u2019Brien\u2013Fleming interim spending, strict high-dose boundaries with exact decimal tie handling and low-dose final ties",
         "Exact operating characteristics for specified designs and seeded stage-wise binary simulations with Monte Carlo standard errors",
         "Primary application method scope; supplementary free/joint interim-boundary optimization is not exposed; no original backend or RNG parity claim"
       ],
@@ -5171,14 +5210,16 @@
       "detail_url": "https://biostatistics.mdanderson.org/shinyapps/MDS-DPSS/",
       "application_url": "https://biostatistics.mdanderson.org/shinyapps/MDS-DPSS/",
       "references": [
-        "https://www.mdanderson.org/research/departments-labs-institutes/labs/ziyi-li-laboratory/publications.html"
+        "https://www.mdanderson.org/research/departments-labs-institutes/labs/ziyi-li-laboratory/publications.html",
+        "https://doi.org/10.1182/blood-2026-3829"
       ],
       "downloads": [],
       "retrieval_error": null,
       "status": "pending",
       "implemented_features": [],
       "validation": [
-        "2026-10-04 institutional publication listing identifies the submitted MDS-DPSS manuscript but supplies no fitted model, dynamic update or calibration contract; research/mds-dpss-source-status.md"
+        "2026-10-04 institutional publication listing identifies the submitted MDS-DPSS manuscript but supplies no fitted model, dynamic update or calibration contract; research/mds-dpss-source-status.md",
+        "ASH 2026 abstract (https://doi.org/10.1182/blood-2026-3829) describes landmark SuperLearner dynamic scoring at 0/6/12/18/24 months, but fitted ensemble weights remain unpublished."
       ]
     },
     {
@@ -5268,7 +5309,9 @@
       "kind": "online",
       "detail_url": "https://biostatistics.mdanderson.org/shinyapps/RMC-COMPASS/",
       "application_url": "https://biostatistics.mdanderson.org/shinyapps/RMC-COMPASS/",
-      "references": [],
+      "references": [
+        "https://doi.org/10.1016/j.euo.2026.10.006"
+      ],
       "downloads": [],
       "retrieval_error": null,
       "status": "partial",
@@ -5277,7 +5320,8 @@
         "Exact hidden coefficients/bounds, fitted confidence intervals, raw-input rules and native output workflows remain open; docs/rmc-compass.md. Parameter-rounding envelopes are not statistical confidence intervals."
       ],
       "validation": [
-        "Eleven fresh public-calculator responses: 55 displayed survival probabilities, eleven medians and groups are consistent with reported parameter precision; 29 focused tests cover source observations and input/output limits. research/rmc-compass-audit.md."
+        "Eleven fresh public-calculator responses: 55 displayed survival probabilities, eleven medians and groups are consistent with reported parameter precision; 29 focused tests cover source observations and input/output limits. research/rmc-compass-audit.md.",
+        "European Urology Oncology 2026 article (https://doi.org/10.1016/j.euo.2026.10.006) is publisher-gated; exact unrounded coefficients and covariance matrix remain unretrieved."
       ]
     },
     {

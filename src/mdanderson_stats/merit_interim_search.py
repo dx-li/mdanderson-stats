@@ -12,6 +12,11 @@ from .merit import MERITDesign, _integer, _isotonic
 from .merit_interims import MERITInterims
 from .merit_search import _corner_scenarios, _union_count_table
 from .merit_simulation import _correlation, _draw
+from .merit_trial import (
+    StoppedArmPooling,
+    _validate_stopped_arm_pooling,
+    _weighted_isotonic_integer_bounds,
+)
 
 _MAX_PATIENTS = 200
 _MAX_TRIALS = 100_000
@@ -45,6 +50,7 @@ class MERITInterimSearch:
     power_definition: int
     max_work_estimate: int
     max_scratch_bytes_estimate: int
+    stopped_arm_pooling: StoppedArmPooling = "exclude"
 
 
 def _candidate_probabilities(
@@ -56,14 +62,36 @@ def _candidate_probabilities(
     *,
     isotonic_toxicity: bool,
     isotonic_efficacy: bool,
+    enrolled: NDArray[np.int64] | None = None,
+    stopped_arm_pooling: StoppedArmPooling = "exclude",
 ) -> tuple[FloatArray, FloatArray | None]:
     """Return any-selection probability and, under alternatives, both powers.
 
-    Active-set patterns are pooled independently, matching the existing MERIT
-    interim trial policy. Inclusion-exclusion then evaluates all final integer
-    cutoffs without a trial-by-boundary tensor.
+    Under ``stopped_arm_pooling="exclude"``, active-set patterns are pooled
+    independently, matching the default MERIT interim trial policy. Under
+    ``stopped_arm_pooling="weighted_pava"``, all arms' observed counts are pooled
+    with sample-size weights ``enrolled`` before evaluating surviving arms.
+    Inclusion-exclusion then evaluates all final integer cutoffs without a
+    trial-by-boundary tensor.
     """
+    pooling = _validate_stopped_arm_pooling(stopped_arm_pooling)
     trials, doses = toxicity.shape
+    t_pooled_all: FloatArray | None = None
+    e_pooled_all: FloatArray | None = None
+    if pooling == "weighted_pava":
+        if enrolled is None:
+            raise ValueError("enrolled counts are required for weighted_pava pooling")
+        t_pooled_all = (
+            _weighted_isotonic_integer_bounds(toxicity, enrolled, n, ceil=True).astype(float)
+            if isotonic_toxicity
+            else toxicity.astype(float)
+        )
+        e_pooled_all = (
+            _weighted_isotonic_integer_bounds(efficacy, enrolled, n, ceil=False).astype(float)
+            if isotonic_efficacy
+            else efficacy.astype(float)
+        )
+
     patterns = (active.astype(np.uint8) * (1 << np.arange(doses, dtype=np.uint8))).sum(1)
     any_count = np.zeros((n + 1, n + 1), dtype=np.int64)
     power_one_count = np.zeros_like(any_count) if truth is not None else None
@@ -73,12 +101,17 @@ def _candidate_probabilities(
         dose_indices = np.flatnonzero(int(pattern) & (1 << np.arange(doses)))
         if rows.size == 0 or dose_indices.size == 0:
             continue
-        t = toxicity[np.ix_(rows, dose_indices)].astype(float)
-        e = efficacy[np.ix_(rows, dose_indices)].astype(float)
-        if isotonic_toxicity:
-            t = _isotonic(t)
-        if isotonic_efficacy:
-            e = _isotonic(e)
+        if pooling == "exclude":
+            t = toxicity[np.ix_(rows, dose_indices)].astype(float)
+            e = efficacy[np.ix_(rows, dose_indices)].astype(float)
+            if isotonic_toxicity:
+                t = _isotonic(t)
+            if isotonic_efficacy:
+                e = _isotonic(e)
+        else:
+            assert t_pooled_all is not None and e_pooled_all is not None
+            t = t_pooled_all[np.ix_(rows, dose_indices)]
+            e = e_pooled_all[np.ix_(rows, dose_indices)]
         all_rows = _union_count_table(t, e, n)
         any_count += all_rows
         if truth is None:
@@ -121,14 +154,18 @@ def merit_interim_sample_size(
     isotonic_efficacy: bool = True,
     rng: int | np.random.Generator | None = None,
     max_work: int = _MAX_WORK,
+    stopped_arm_pooling: StoppedArmPooling = "exclude",
 ) -> MERITInterimSearch:
     """Search first feasible maximum sample size and final integer boundaries.
 
     Interim targets must match the acceptable alternative rates. At each
     scheduled look, the existing raw-count integer boundaries permanently stop
     each arm on toxicity or futility. Stopped arms receive no later patients and
-    are excluded from final isotonic pooling. Surviving arms may enroll to the
-    candidate per-arm maximum; enrollment is not reallocated.
+    are never selected; final isotonic pooling either excludes stopped arms
+    (``stopped_arm_pooling="exclude"``, default) or pools all arms' observed
+    rates with sample-size weights (``stopped_arm_pooling="weighted_pava"``).
+    Surviving arms may enroll to the candidate per-arm maximum; enrollment is
+    not reallocated.
 
     The paper's ordered null/alternative corner configurations and Power I/II
     events are used. Final boundaries are searched over every integer pair
@@ -138,6 +175,7 @@ def merit_interim_sample_size(
     toxicity maximum, then greater efficacy minimum. These Monte Carlo search
     and stopping conventions are Python choices, not native parity claims.
     """
+    pooling = _validate_stopped_arm_pooling(stopped_arm_pooling)
     if not isinstance(interims, MERITInterims):
         raise ValueError("interims must be a MERITInterims policy")
     d = _integer(doses, "doses", 2, 4)
@@ -269,6 +307,8 @@ def merit_interim_sample_size(
                 n,
                 isotonic_toxicity=isotonic_toxicity,
                 isotonic_efficacy=isotonic_efficacy,
+                enrolled=enrolled[scenario],
+                stopped_arm_pooling=pooling,
             )
             if scenario < n_null:
                 null_error[scenario] = first.ravel()
@@ -332,6 +372,7 @@ def merit_interim_sample_size(
             power_definition=definition,
             max_work_estimate=work_estimate,
             max_scratch_bytes_estimate=memory_estimate,
+            stopped_arm_pooling=pooling,
         )
 
     raise ValueError(

@@ -5,8 +5,10 @@ calculations and interim dose decisions under the approximate-likelihood (AL)
 method, including the optional 3+3 de-escalation override, plus final OBD
 selection after both endpoints resolve. Separate [Bayesian data-augmentation
 posterior and dose decisions](tite-boin12-bda.md) support pending binary outcomes
-with an explicit joint prior. Categorical endpoints, integrated calendar
-simulation and native file/report adapters remain outstanding.
+with an explicit joint prior. Calendar replay, AL/BDA operating-characteristic
+simulation, and captured-input saved JSON/HTML reports (`mdanderson_stats.tite_boin12_report`)
+are available. Categorical endpoints, unverified Supplement S2/S7 derivations,
+and native Shiny file/report/calendar parity remain outstanding.
 
 ## Patient-level data
 
@@ -179,7 +181,12 @@ Its timing rules are documented Python choices; native scheduling parity
 remains unverified. The [operating-characteristic simulator](tite-boin12-operating-characteristics.md)
 runs repeated serial calendar trials with explicit joint outcome truths,
 arrival and event-time policies, reproducible streams and trial-level
-Monte Carlo uncertainty.
+Monte Carlo uncertainty. Saved captured-input JSON and HTML protocol/OC reports
+for both `method="al"` and `method="bda"` workflows are provided by
+`mdanderson_stats.tite_boin12_report` (`TITEBOIN12ReportScenario`,
+`TITEBOIN12Report`, `tite_boin12_report`), recording per-scenario replay seeds,
+assessment windows/time units, pending gates, BDA prior/chain settings, and
+escaped atomic file output (`write_json`, `write_html`).
 
 The [primary paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC9199061/),
 Zhou et al., *Statistics in Medicine* 41, 1918–1931 (2022), DOI

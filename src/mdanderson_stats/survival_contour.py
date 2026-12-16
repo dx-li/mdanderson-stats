@@ -494,6 +494,14 @@ def survival_stratified_cox_contour(
     return SurvivalStratifiedCoxContour(shared_fit, tuple(labels), tuple(contours))
 
 
+def _import_matplotlib_pyplot() -> Any:
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise ImportError("install mdanderson-stats[plot] for survival contour figures") from exc
+    return plt
+
+
 def plot_survival_contour_2d(
     result: SurvivalCoxContour
     | ParametricSurvivalContour
@@ -502,15 +510,95 @@ def plot_survival_contour_2d(
     *,
     ax: Any | None = None,
     levels: int = 12,
+    draw_histogram: bool = False,
+    covariate_values: ArrayLike | None = None,
+    histogram_bins: int | str = "auto",
+    covariate_name: str | None = None,
 ) -> Any:
-    """Lazily draw survival contours; requires the optional Matplotlib extra."""
-    import matplotlib.pyplot as plt
+    """Lazily draw survival contours; requires the optional Matplotlib extra.
+
+    Setting ``draw_histogram=True`` (matching ``survivalContour``'s
+    ``drawHistogram=TRUE`` option) adds a marginal histogram panel of
+    ``covariate_values`` aligned above the covariate axis and returns the main
+    contour axes (whose ``figure.axes`` includes the marginal histogram axis).
+    """
+    if not isinstance(draw_histogram, (bool, np.bool_)):
+        raise ValueError("draw_histogram must be boolean")
+    if isinstance(levels, (bool, np.bool_)) or not isinstance(levels, (int, np.integer)):
+        raise ValueError("levels must be an integer")
+    if not 2 <= int(levels) <= 100:
+        raise ValueError("levels must lie in [2, 100]")
+    if covariate_name is not None and (not isinstance(covariate_name, str) or not covariate_name):
+        raise ValueError("covariate_name must be a nonempty string when provided")
+
+    hist_vals: FloatArray | None = None
+    if draw_histogram:
+        if ax is not None:
+            raise ValueError("ax must be None when draw_histogram=True")
+        if covariate_values is None:
+            raise ValueError("covariate_values is required when draw_histogram=True")
+        if np.iscomplexobj(covariate_values):
+            raise ValueError("covariate_values must be real")
+        hist_vals = finite(covariate_values, "covariate_values")
+        if hist_vals.ndim != 1 or hist_vals.size < 2:
+            raise ValueError("covariate_values must be a 1D vector of at least two finite values")
+    elif covariate_values is not None:
+        if np.iscomplexobj(covariate_values):
+            raise ValueError("covariate_values must be real")
+        raw_cov = finite(covariate_values, "covariate_values")
+        if raw_cov.ndim != 1 or raw_cov.size < 2:
+            raise ValueError("covariate_values must be a 1D vector of at least two finite values")
+
+    plt = _import_matplotlib_pyplot()
+    x_label = (
+        covariate_name
+        if covariate_name is not None
+        else f"Covariate column {result.continuous_column}"  # type: ignore[attr-defined]
+    )
+
+    if draw_histogram:
+        assert hist_vals is not None
+        fig = plt.figure(figsize=(7.0, 5.5))
+        gs = fig.add_gridspec(
+            2, 2, height_ratios=[1, 4], width_ratios=[20, 1], hspace=0.08, wspace=0.06
+        )
+        contour_ax = fig.add_subplot(gs[1, 0])
+        hist_ax = fig.add_subplot(gs[0, 0], sharex=contour_ax)
+        cbar_ax = fig.add_subplot(gs[1, 1])
+
+        contours = contour_ax.contourf(
+            result.grid,
+            result.times,
+            result.survival.T,
+            levels=int(levels),  # type: ignore[attr-defined]
+        )
+        fig.colorbar(contours, cax=cbar_ax, label="Survival probability")
+        contour_ax.set_xlabel(x_label)
+        contour_ax.set_ylabel("Time")
+        contour_ax.set_xlim(float(result.grid[0]), float(result.grid[-1]))  # type: ignore[attr-defined]
+
+        hist_ax.hist(
+            hist_vals,
+            bins=histogram_bins,
+            color="#5b84b1",
+            edgecolor="white",
+            alpha=0.85,
+        )
+        hist_ax.set_ylabel("Count")
+        hist_ax.set_label("covariate_histogram")
+        hist_ax.tick_params(axis="x", labelbottom=False)
+        return contour_ax
 
     if ax is None:
         _, ax = plt.subplots()
-    contours = ax.contourf(result.grid, result.times, result.survival.T, levels=levels)  # type: ignore[attr-defined]
+    contours = ax.contourf(
+        result.grid,
+        result.times,
+        result.survival.T,
+        levels=int(levels),  # type: ignore[attr-defined]
+    )
     ax.figure.colorbar(contours, ax=ax, label="Survival probability")  # type: ignore[attr-defined]
-    ax.set_xlabel(f"Covariate column {result.continuous_column}")  # type: ignore[attr-defined]
+    ax.set_xlabel(x_label)  # type: ignore[attr-defined]
     ax.set_ylabel("Time")  # type: ignore[attr-defined]
     return ax
 
@@ -525,12 +613,11 @@ def plot_survival_contour_3d(
     surface: str = "survival",
 ) -> Any:
     """Lazily draw the returned survival or confidence-limit surface."""
-    import matplotlib.pyplot as plt
-
     if surface not in ("survival", "lower", "upper"):
         raise ValueError("surface must be survival, lower or upper")
     if not hasattr(result, surface):
         raise ValueError("confidence-limit surfaces are unavailable for this model")
+    plt = _import_matplotlib_pyplot()
     if ax is None:
         ax = plt.figure().add_subplot(projection="3d")
     values = getattr(result, surface)

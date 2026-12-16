@@ -28,3 +28,10 @@ with the separate MDS-HOPE entry. Inputs include five diagnosis-time categories,
 blasts, hemoglobin, platelets, neutrophils, age, cytogenetics and ten gene mutation
 statuses. DPSS/IPSS-R/IPSS-M panels are present, but the exact dynamic regression,
 calibration and outputs were not recovered. Entry 170 remains pending.
+
+December 2026 update: the ASH 2026 abstract has now been published (Lyu, Chien,
+Li, Garcia-Manero et al., *Blood* 148(1), Abstract 3829,
+[DOI 10.1182/blood-2026-3829](https://doi.org/10.1182/blood-2026-3829)). It
+describes a landmark SuperLearner ensemble evaluated at 0, 6, 12, 18, and 24
+months, but the fitted ensemble weights, learner specifications, preprocessing
+parameters, and calibration curves remain unpublished. Entry 170 remains pending.

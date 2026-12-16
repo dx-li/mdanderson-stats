@@ -100,10 +100,15 @@ They agree with the Python surface and smoothing calculations using different
 linear algebra. The [source audit](../research/synergy-response-surface-audit.md)
 records the reference fixtures and remaining source uncertainties.
 
-SYNERGY remains **partial**. The four 2007 parametric surfaces, wild-bootstrap
-intervals, native reports/plots and original case-study reproduction remain
-open. The [wild-bootstrap resampling workflow](synergy-surface-bootstrap.md)
+SYNERGY remains **partial**. The four 2007 [parametric surfaces](synergy-parametric.md),
+semiparametric surface/contour/additivity-departure figures (`plot_synergy_surface`,
+`plot_synergy_surface_departure`, requiring the optional `plot` extra), and
+combined captured-input JSON/HTML study reports (`build_synergy_study`,
+`SynergyStudy`, `synergy_study_report_json`, `synergy_study_report_html`; see
+[`examples/synergy_study.py`](../examples/synergy_study.py)) are now available.
+The [wild-bootstrap resampling workflow](synergy-surface-bootstrap.md)
 implements the documented residual, multiplier and refitting steps. It returns
 departure draws and ordinary sample standard deviations as an explicit Python
 summary convention. The source interval's exact standard-error centering and
-denominator have not been verified, so no native interval is claimed.
+denominator have not been verified, so no native pointwise confidence interval
+is claimed or plotted; original case-study reproduction also remains open.

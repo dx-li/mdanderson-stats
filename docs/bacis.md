@@ -260,6 +260,43 @@ that row. This is a numerical result table, without native file-format or
 random-stream equivalence. The [workflow audit](../research/bacis-trial-audit.md)
 records the source row order and checks.
 
+## Native input template and reproducible studies
+
+`mdanderson_stats.bacis_study` reads and writes the native
+`BaCIS_InputTemplate.csv` format (from `BaCIS_InputTemplate.zip`) and wraps
+`bacis_one_trial` and `bacis_classification_dic` into an immutable `BaCISStudy`
+workflow with JSON, CSV, and HTML exports:
+
+```python
+from mdanderson_stats.bacis_study import (
+    BaCISInputTemplate,
+    read_bacis_input_template,
+    run_bacis_study,
+)
+
+template = BaCISInputTemplate(responses=(2, 3, 1, 7, 8), sample_sizes=(25,) * 5)
+study = run_bacis_study(
+    template,
+    adaptive_weighting="subgroup",
+    draws=1000,
+    warmup=500,
+    chains=2,
+    seed=153,
+)
+csv_text = study.summary_csv(rounded=True)
+html_report = study.to_html()
+```
+
+`BaCISInputTemplate` preserves the archived template schema verbatim, including
+automatic `tau1=NA` / `tauc=NA` switches, the app's displayed hyperprior
+defaults `alpha=50, beta=10`, versioned header (`v1.0.0.0`), graph color
+labels, and native `MCNum`. Because native JAGS iterations (`native_mc_num`)
+are not equivalent to this package's multi-chain elliptical-slice/Gibbs
+sampler, `run_bacis_study` keeps `native_mc_num` as metadata and takes explicit
+Python `draws`, `warmup`, `chains`, and `adaptive_weighting` arguments. R
+palette names such as `green3` and `cyan2` are translated explicitly via
+`translate_r_color`.
+
 ## Scope and numerical checks
 
 Inputs support 1–100 subgroups, each with 1–10,000 patients. Classification
@@ -284,11 +321,13 @@ per-trial diagnostics. The archived model and the paper's classification
 table disagree, so published-table reproduction is not claimed.
 
 [Analytical classification density plots](bacis-plot.md) display the latent
-posterior without MCMC or smoothing, with separate limits on each side of zero.
+posterior without MCMC or smoothing, with separate limits on each side of zero,
+and `mdanderson_stats.bacis_stage2_plot` adds the Stage-2 per-subgroup and
+two-cluster response-rate posterior plots with optional analytical prior
+overlays.
 
 Optional simulation summaries now retain each trial's subgroup ESS, with
-arithmetic means and Monte Carlo errors across replications. Additional
-response/prior plots, native file formats and automatic cutoff calibration
-remain open.
+arithmetic means and Monte Carlo errors across replications. Automatic cutoff
+calibration and native Shiny PDF report layouts remain open.
 The mathematical references validate the declared model, not native random
 streams, convergence for arbitrary priors or complete application parity.

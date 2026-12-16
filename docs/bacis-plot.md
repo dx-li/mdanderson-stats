@@ -49,5 +49,32 @@ The original `bacisPlotClassification` plots smoothed kernel-density estimates
 from MCMC samples. Exact analytical curves intentionally differ from a random
 smoothed realization, especially near zero. The
 [source audit](../research/bacis-file-audit.md) records the native behavior and
-the [theta guide](bacis.md) explains the analytical distribution. Other app
-response/prior graphs and native PDF report layouts remain separate work.
+the [theta guide](bacis.md) explains the analytical distribution.
+
+## Stage-2 response-rate posterior plots
+
+`mdanderson_stats.bacis_stage2_plot` implements the two Stage-2 plots from
+`bacistool/R/internal.R` (L361–426) using lazy Matplotlib imports (`plot`
+extra):
+
+```python
+from mdanderson_stats import bacis_one_trial
+from mdanderson_stats.bacis_stage2_plot import plot_bacis_stage2_posteriors
+
+trial = bacis_one_trial([2, 3, 1, 7, 8], [25] * 5, precision_rate=10, seed=153)
+ax_groups, ax_clusters = plot_bacis_stage2_posteriors(trial, show_prior=True)
+```
+
+- `plot_bacis_group_response_posterior` draws per-arm posterior response-rate
+  KDE curves (`"Response Rates of All Groups"`) with observed-rate cluster
+  markers below the axis (filled triangle for the low cluster, filled circle
+  for the high cluster, vertically stacked on ties).
+- `plot_bacis_cluster_response_posterior` draws the two cluster-level
+  response-rate densities (`pp1T`, `pp2T`, `"Response Rates of Two Clusters"`),
+  using `expit(mu)` for multi-arm clusters and the subgroup's Beta posterior
+  for singletons. Setting `show_prior=True` overlays the analytical Stage-2
+  cluster-center prior density (`bacis_cluster_prior_density`, or uniform
+  `Beta(1, 1)` for a singleton cluster).
+- `bacis_cluster_rate_samples` and `bacis_cluster_prior_density` are available
+  without Matplotlib for direct numerical inspection. Native Shiny PDF report
+  layouts remain separate work.

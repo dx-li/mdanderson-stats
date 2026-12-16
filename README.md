@@ -6,7 +6,7 @@ The scope includes all desktop and online entries. A catalog entry is not an
 implementation; `catalog.json` explicitly tracks pending work and validation.
 
 The [software coverage index](docs/software-status.md) lists all 138 entries:
-103 implemented, 31 partial, and 4 pending. Each method's guide explains its
+108 implemented, 26 partial, and 4 pending. Each method's guide explains its
 supported scope, validation and remaining limitations. Implemented means a
 usable, validated Python workflow for the recovered software specification;
 it does not mean identical native interfaces, file bytes or random streams.
@@ -53,22 +53,22 @@ already-standardized score or caller-supplied reference constants. The source
 does not supply the original calibration or baseline survival, so native app
 equivalence and absolute survival prediction remain open.
 
-[WFMM functional mixed models](docs/wfmm.md) now support orthogonal wavelets and
-[supplied custom transform pairs](docs/wfmm-custom-transform.md),
-Bayesian fixed/random-effect fitting with coefficient-specific
-variances, and reconstructed posterior curves with contrasts and simultaneous
-bands, variance functions and covariance reconstruction. Empirical-Bayes
-shrinkage calibration is available conditional on supplied variance estimates.
+[WFMM functional mixed models](docs/wfmm.md) support validated MOM/empirical-Bayes
+initialization, conditional sampling (including explicit frozen-component
+handling), thinning, optional partition-level pi/tau hyperpriors, extended
+1D/2D/3D Daubechies/Symlet/Coiflet/PCA transforms, and
+[supplied custom transform pairs](docs/wfmm-custom-transform.md).
+Bayesian fixed/random-effect fitting with coefficient-specific variances
+reconstructs posterior curves with contrasts, simultaneous bands, regional
+summaries, variance functions and covariance reconstruction.
 [Posterior prediction](docs/wfmm-prediction.md) covers future latent curves and
-replicates, with explicit existing/new random-effect designs and shared-level
-dependence propagated through posterior variance draws.
-Native-verified energy compression reports curve votes and actual retained
-energy, with explicit handling of split ties and empty selections.
-Explicit coefficient or wavelet-band selection preserves original positions
-for reconstruction after fitting a reduced model.
-A bounded REML initializer estimates starting random-effect and residual
-variances under an explicit Python policy. Variance priors and proposal settings
-remain explicit; native initialization and additional native workflows remain open.
+replicates with explicit existing/new random-effect designs, and
+[saved studies](docs/wfmm-studies.md) plus
+[numerical file interchange](docs/wfmm-files.md) compose initialization, MCMC,
+summaries and reports. Native-verified energy compression reports curve votes
+and actual retained energy, with explicit handling of split ties and empty
+selections. Interval/reduced boundaries, rectangular spatial pass filtering and
+imputed-data likelihood contracts remain open.
 
 ## Development
 
@@ -117,6 +117,29 @@ CI of Interaction Index now completes both recovered simulation studies and QQ
 diagnostics; Bayes Factor TTE now includes its original integer-day enrollment
 workflow. [October 10 progress and source leads](research/source-recovery-2026-10-10.md)
 record the 100-entry goal and remaining evidence gaps.
+
+## Examples
+
+Runnable end-to-end scripts in [`examples/`](examples/) demonstrate saved
+studies, calibration, simulation, and HTML/JSON reporting workflows across the
+package—including [`bfmonitor_workflow.py`](examples/bfmonitor_workflow.py),
+[`rbop2_workflow.py`](examples/rbop2_workflow.py),
+[`keyboard_combination_report.py`](examples/keyboard_combination_report.py),
+[`condis_study.py`](examples/condis_study.py),
+[`bmacrm_calibration.py`](examples/bmacrm_calibration.py),
+[`mtpi_desktop.py`](examples/mtpi_desktop.py),
+[`dose_schedule_desktop.py`](examples/dose_schedule_desktop.py),
+[`prt_simulation.py`](examples/prt_simulation.py),
+[`uaroet_saved_study.py`](examples/uaroet_saved_study.py),
+[`u2oet_desktop_study.py`](examples/u2oet_desktop_study.py),
+[`synergy_study.py`](examples/synergy_study.py),
+[`compas_explicit.py`](examples/compas_explicit.py),
+[`bless_published.py`](examples/bless_published.py), and the WFMM suite
+([`wfmm_study.py`](examples/wfmm_study.py),
+[`wfmm_spatial.py`](examples/wfmm_spatial.py),
+[`wfmm_hyperprior.py`](examples/wfmm_hyperprior.py), and
+[`wfmm_reporting.py`](examples/wfmm_reporting.py)). Run any script after
+installing the package with `python examples/<script>.py`.
 
 ## Numerical API
 
@@ -884,17 +907,21 @@ and numerical error estimates.
 exact operating characteristics, simulation and text-input/HTML reporting, preserving
 superiority, inferiority and inconclusive conclusions.
 
-[BFMonitor](docs/bfmonitor.md) extends iMOM monitoring to variable prior shapes and
-inclusive cutoffs. Its default online boundaries are reproduced; ESS calibration
-and native protocol/export coverage remain pending.
+[BFMonitor](docs/bfmonitor.md) extends iMOM monitoring to variable prior shapes,
+inclusive cutoffs, recovered Morita (2008) ESS and shape calibration reproducing
+Zhou et al. (2021) Table 1, audited one-sided final-decision conventions, and
+saved JSON/CSV/HTML protocol reports. The live Shiny app's internal rounding
+rule (`k=1.25`) and native Word/Excel/PDF downloads remain documented limits.
 
 [Bayes Factor TTE](docs/bayes-factor-survival.md) adds exponential/iMOM posterior
 monitoring and continuous time-on-test boundaries. Its
 [calendar extension](docs/bayes-factor-survival-calendar.md) adds explicit event
 and censoring tapes plus bounded serial simulation with replayable seeds and
-early/final operating characteristics. [Saved scenario reports](docs/bayes-factor-survival-report.md)
+early/final operating characteristics, and the
+[native integer-day enrollment workflow](docs/bayes-factor-survival-enrollment.md)
+adds native timing and integer-day boundaries. [Saved scenario reports](docs/bayes-factor-survival-report.md)
 distinguish terminal stopping from later follow-up and include optional continuous
-boundaries. Native timing, integer-day boundaries and input parity remain open.
+boundaries.
 
 [PerfectMatch](docs/perfectmatch.md) adds quantile normalization and PDNN energy,
 signal and conditional gene-expression calculations, plus joint fitting of stacking
@@ -905,8 +932,11 @@ and preserves probeset identifiers.
 Native CEL/file workflows, other QC outputs and displays remain pending.
 
 [Toxicity Probability Intervals](docs/mtpi.md) adds mTPI decision tables, paper
-safety rules, isotonic final selection and batched trial simulation. Original TPI
-calibration and native controller/report workflows remain pending. The separate
+safety rules, isotonic final selection, batched trial simulation, and the
+[current mTPI desktop workflow](docs/mtpi-desktop.md) (spreadsheet inputs,
+explicit safe/legacy controllers, all-scenario simulation, and reopenable
+reports). Original 2007 TPI tuning and prior-specific recalibration remain
+separate documented limits. The separate
 [recovered R final estimator](docs/mtpi-legacy-selection.md) uses Beta(.005,.005),
 inverse-variance weights and native dose offsets, with original-R and exact
 rational numerical references.
@@ -943,8 +973,7 @@ interval convention and its native workflow remain pending.
 
 [Decentralized trial planning](docs/dct-normal.md) adds continuous and binary
 sample sizes with onsite/offsite heterogeneity, unequal arm variances and repeated
-measurements, explicit allocation rounding and achieved power. Native rounding
-and reports remain pending.
+measurements, explicit allocation rounding and achieved power.
 
 [Bayesian Chi Square TTE Fit](docs/bayesian-chi-square.md) covers posterior
 fitting for all seven distributions in the BCSTTE guide.
@@ -1020,7 +1049,10 @@ SVM fits expose scaling transformations and numerical optimality diagnostics.
 Boosting reuses tree prefixes during tuning and requires at least 43 training
 rows in each fold. Forest prediction averages bootstrap trees and retains
 optional in-bag/per-tree diagnostics; tied native paths can diverge.
-The app's remaining input/report and separate prediction workflows stay partial.
+[Saved studies, JSON/CSV/HTML reports, and leakage-free downstream survival prediction](docs/condis-study.md)
+complete the declared Python workflow while explicitly correcting the upstream
+vignette's pre-split and `pred_time_2` leakage defects; uninspected Shiny UI
+layouts and downloads remain documented limits.
 
 [1+2+3 rare-disease design](docs/rare-disease-123.md) adds cohort-based
 efficacy/toxicity dose assignment, OBD selection and batched trial simulation with
@@ -1033,8 +1065,9 @@ verified against published and live-app tables. Patient-level replay supports
 accelerated titration, cohort top-up, dose exclusions and safety/precision stops
 within an explicit enrollment budget. [Final selection and serial simulation](docs/iboin-final-simulation.md)
 add optional historical borrowing, explicit isotonic weights and candidate policies,
-replayable trial seeds, and selection/allocation summaries with Monte Carlo uncertainty.
-Native final-selection defaults and report workflows remain open.
+replayable trial seeds, and selection/allocation summaries with Monte Carlo uncertainty,
+paired with [saved simulation reports and exact-seed replay](docs/iboin-report.md).
+Native final-selection defaults remain open.
 
 [Bayesian prior ESS](docs/conjugate-ess.md) adds seven conjugate-model calculations,
 with vectorized inputs and an explicit choice between information-based and native
@@ -1093,7 +1126,7 @@ likelihood, bounds and fixed/equality constraints. Logistic, complementary-log-l
 Poisson and censored
 exponential-survival SMO regression supports polynomial and explicit design matrices.
 Multiplicative-binomial log-linear SMO and logistic/cloglog ordinal regression
-SMO are also available. Full native workflows remain pending.
+SMO are also available, along with the [end-to-end ASYPOW workflow](docs/asypow-workflow.md).
 
 [BERDS](docs/berds.md) adds regression variable selection through repeated data
 splitting, with trimmed validation curves, automatic threshold selection and
@@ -1341,14 +1374,18 @@ An [automatic two-arm binary search](docs/success-two-arm-automatic.md) now
 scans conservative error-separated decision states while respecting
 posterior integration uncertainty and retaining nonmonotone PID behavior.
 
-[KeyboardComb](docs/keyboard-combination.md) now supports two-drug dose decisions,
-posterior safety monitoring, weighted two-dimensional isotonic MTD selection and
-seeded cohort simulation with Monte Carlo errors. Independent R references cover
-movement, selection and the numerical fit; source discrepancies are documented.
-The published key2/key3/key4 movement options add diagonal candidates and
-posterior-proportional randomization with auditable candidate probabilities.
-The default native key1 behavior is preserved. Generated protocols and
-source-ambiguous key5/scenario generation remain open.
+[KeyboardComb](docs/keyboard-combination.md) supports two-drug dose decisions,
+posterior safety monitoring, weighted two-dimensional isotonic MTD selection,
+seeded cohort simulation with Monte Carlo errors, and
+[protocol and simulation reports](docs/keyboard-combination-report.md) covering
+all four calculation tabs of live app V1.2.3.0 (boundary table, simulation,
+conduct snapshot, and MTD selection) with versioned JSON and HTML exports.
+Independent R references cover movement, selection and the numerical fit; source
+discrepancies are documented. The published `key2`/`key3`/`key4` movement options
+add diagonal candidates and posterior-proportional randomization with auditable
+candidate probabilities while preserving the default native `key1` behavior.
+Contradictory paper-only `key5`, the degenerate random-matrix scenario generator,
+native `.docx` templates and R RNG parity remain explicit documented limits.
 
 [BOINComb](docs/boin-combination.md) adds ordinary combination dose decisions,
 posterior safety monitoring, final MTD and contour selection, and waterfall
@@ -1472,12 +1509,15 @@ with Monte Carlo errors and central sample quantiles.
 independent seeds and compact results in saved HTML.
 
 [rBOP2 binary designs](docs/rbop2-binary.md) add two-arm efficacy and toxicity
-monitoring with signed margins, supplied look-specific cutoffs, boundary tables,
-and exact operating characteristics. Declared arm sizes support unequal
-allocation. [Finite-candidate calibration](docs/rbop2-calibration.md) maximizes
-power under a declared null-error limit and reports calibration and analysis
-priors separately. Native automatic cutoff-grid construction, allocation
-rounding and paired-endpoint rules remain open.
+monitoring with signed margins, explicit or recovered automatic parametric
+`(lambda, gamma)` cutoffs, exact integer allocation-ratio look splitting,
+compact boundary tables, and exact operating characteristics.
+[Calibration](docs/rbop2-calibration.md) maximizes power under a declared
+null-error limit and reports calibration and analysis priors separately.
+[Paired-endpoint designs](docs/rbop2-paired.md) add co-primary efficacy and
+efficacy-toxicity Dirichlet-multinomial models with exact DP and vectorized
+Monte Carlo operating characteristics, and captured-input JSON/HTML reports
+cover all four active endpoints of `rBOP2 v1.1.1.0`.
 
 [Phase2Delay](docs/phase2delay.md) adds interim monitoring for delayed response,
 toxicity and progression using correlated piecewise-exponential hazards and
@@ -1559,9 +1599,12 @@ candidate scope are explicit. Optional Stage-I accelerated titration adds
 single-patient escalation, first-DLT/second-grade-2 triggers and the source's
 dose-cap and cohort top-up rules, with an observed-path planner. Grade-2 outcomes
 are explicitly distinguished from DLT. [Stage-II multiple imputation](docs/uboin-multiple-imputation.md)
-averages complete-data posterior calculations from supplied efficacy-prediction
-draws and preserves toxicity safety and trial conduct. The delayed-response
-prediction model itself remains open.
+combines the recovered scaled-logistic delayed-efficacy prediction model and
+exact Student-t immune admissibility with complete-data posterior averaging and
+stage-II conduct, and captured-input JSON/HTML protocol reports cover design
+boundaries, utility tables, and scenario simulations. Native Shiny report
+templates, RNG streams, and categorical controls marked under development remain
+documented limits.
 
 [BaCIS subgroup borrowing](docs/bacis.md) adds deterministic low/high response
 classification and within-cluster hierarchical inference, including native
@@ -1597,7 +1640,9 @@ as streamed CSV with sampling diagnostics.
 [EffTox dose finding](docs/efftox.md) adds the bivariate efficacy/toxicity
 model, elicited-probability/ESS calibration, bounded posterior fitting, modern Lp and
 legacy inverse-quadratic contours, interim/final dose selection and completed-outcome
-trial simulation. Simulations preserve joint outcome association and report allocation,
+trial simulation, alongside the [current EffTox 5.2.3 desktop workflow](docs/efftox-desktop.md)
+for saved studies, bounded pending conduct, patient edits/deletion, batch
+simulation, and HTML reports. Simulations preserve joint outcome association and report allocation,
 selection, stopping and sampler diagnostics. Published no-skipping and exploration
 rules are explicit. A separate continuation-ratio core fits mutually exclusive
 efficacy, toxicity and neither outcomes, retaining both marginal and conditional
@@ -1621,8 +1666,9 @@ The [recovered legacy duration workflow](docs/multc-legacy-duration.md) adds
 automatic compact boundaries, mandatory prior screening, controlled-variate
 replay and bounded batch simulation with native-defined means and sample-size
 probabilities. It preserves latent counts, clipped/shared follow-up and balked
-arrivals, with explicit Python RNG differences. Native saved-file/default and
-protocol/report compatibility remain open. General Multc99 designs are covered
+arrivals, with explicit Python RNG differences. The recovered
+[native-model study workflow](docs/multc-lean-model.md) completes original saved
+inputs/defaults, HTML reports, editable protocols and replayable seeds. General Multc99 designs are covered
 in the [Multc99 guide](docs/multc99.md).
 
 [ToxFinder two-agent dose finding](docs/toxfinder.md) adds its six-parameter
@@ -1636,9 +1682,10 @@ checks; the documented Table 1 discrepancy is preserved. The separate
 original start/precheck/simplex control with independent Gamma draws and reports
 calibration quality separately from optimizer convergence.
 Independent base-R calculations verify published scenario surfaces and a reduced
-posterior. The [recovered native workflow](docs/toxfinder-native-workflow.md) adds
+posterior. The [recovered native workflow](docs/toxfinder-native-workflow.md) and
+[saved-study guide](docs/toxfinder-saved-study.md) add
 both stage-two allocation modes, observed-patient recommendations, paired-cohort
-simulations, TMML/CSV readers and reports. Original executable fixtures establish
+simulations, TMML/CSV readers, patient edit/reopen and diagnostic reports. Original executable fixtures establish
 the information criterion; original stochastic-stream/MCMC and full GUI/file identity
 remain explicit limits.
 
@@ -1671,8 +1718,13 @@ possible completed outcomes agree; completed DA records use deterministic CRM.
 [Trial replay and operating-characteristic simulation](docs/crm-simulation.md)
 add fixed-dose cohorts, enrollment waits, calibrated toxicity timing and serial
 study replication. Compact decision records retain sampling diagnostics without
-accumulating posterior draws. Native reports and older-version conduct
-differences remain open for BMA-CRM Simulator and CRM Suite.
+accumulating posterior draws. The [CRM desktop workflow](docs/crm-desktop.md)
+and [explicit-date desktop conduct](docs/crm-desktop-conduct.md) complete saved
+studies, patient edits, cohort replay, simulation and captured HTML reports for
+CRM Suite and BMA-CRM Simulator, while [skeleton calibration](docs/bmacrm-calibration.md)
+adds indifference-interval skeleton generation, nonequivalence `Q`, two-stage
+calibration and Yin & Yuan (2009 JASA) one-level conduct (hidden online Shiny
+defaults remain unverified).
 [Bayesian model selection and Occam's window](docs/crm-model-selection.md)
 add alternative model aggregation throughout these CRM workflows, with original
 priors preserved so excluded models can reenter as observations accumulate.
@@ -1923,7 +1975,7 @@ portable study replay, checked against recovered C and high-precision references
 
 The [current mTPI desktop workflow](docs/mtpi-desktop.md) now connects original
 spreadsheet inputs, monitoring, explicit safe/legacy trial controllers, every
-scenario and reopenable reports. Original XLL/R references and all20,000 cached
+scenario and reopenable reports. Original XLL/R references and all 20,000 cached
 trials support the declared current application scope; original-TPI tuning and
 prior-specific recalibration retain their separate documented limits.
 

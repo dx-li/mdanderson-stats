@@ -490,9 +490,15 @@ The Python fit preserves the objective without reproducing that stopping error.
 Extreme time-unit checks from 1e-200 to 1e200 preserve fitted values after
 rescaling; penalty grids must scale with the response units.
 
-**Catalog status is partial.** Base CondiS and all eight CondiS-X learners
-(linear, ridge, lasso, kNN, neural, SVM, random forest and gradient boosting)
-are implemented. Remaining input/report workflows and the separately
-illustrated regression prediction workflow remain pending. The
-[workflow audit](../research/condis-workflow-audit.md) distinguishes the
-vignette's examples from unverified interactive app behavior.
+## Saved studies, reporting, and leakage-free prediction
+
+The [CondiS study workflow guide](condis-study.md) documents the versioned
+`CondiSStudy` JSON/CSV specification, unified 8-learner `run_condis_study`
+dispatcher, censoring-bound diagnostics, audited JSON and self-contained HTML
+reports, and the leakage-free downstream regression prediction workflow
+(`fit_condis_prediction_model`, `predict_condis_survival_time`,
+`evaluate_condis_prediction_split`). It also documents the train/test leakage
+and `pred_time_2` predictor bug in the upstream `introduction.Rmd` vignette and
+records uninspected Shiny reactive GUI layout and download widgets as an
+explicit scope limit (see also the
+[workflow audit](../research/condis-workflow-audit.md)).

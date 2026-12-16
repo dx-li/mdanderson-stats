@@ -61,7 +61,11 @@ def _decision_probability(
 ) -> tuple[float, float, Fraction | None]:
     p, error = float(probabilities[look][e, c]), float(errors[look][e, c])
     lower, upper = float(design.lower_cutoffs[look]), float(design.upper_cutoffs[look])
-    near = error > 0 and (abs(p - lower) <= error or abs(p - upper) <= error)
+    check_lower = not (lower == 0.0 and design.margin < 1.0)
+    check_upper = not (upper == 1.0 and design.margin > -1.0)
+    near = error > 0 and (
+        (check_lower and abs(p - lower) <= error) or (check_upper and abs(p - upper) <= error)
+    )
     exact_value: Fraction | None = None
     if near and design.margin == 0:
         shape = (
@@ -83,7 +87,10 @@ def _decision_probability(
         key = (look, e, c)
         if key in refined:
             p, error = refined[key]
-            if error > 0 and (abs(p - lower) <= error or abs(p - upper) <= error):
+            if error > 0 and (
+                (check_lower and abs(p - lower) <= error)
+                or (check_upper and abs(p - upper) <= error)
+            ):
                 raise ArithmeticError("posterior probability is too close to cutoff to resolve")
             return p, error, None
         tighter = max(1e-12, design.absolute_tolerance / 10)
@@ -99,7 +106,10 @@ def _decision_probability(
                 tighter,
             )
             refined[key] = (p, error)
-            near = error > 0 and (abs(p - lower) <= error or abs(p - upper) <= error)
+            near = error > 0 and (
+                (check_lower and abs(p - lower) <= error)
+                or (check_upper and abs(p - upper) <= error)
+            )
         if near:
             raise ArithmeticError("posterior probability is too close to cutoff to resolve")
     return p, error, None
@@ -150,17 +160,19 @@ def _tables(
         futile = np.zeros((ne + 1, nc + 1), dtype=bool)
         superior = np.zeros_like(futile)
         lower, upper = float(design.lower_cutoffs[i]), float(design.upper_cutoffs[i])
+        check_lower = not (lower == 0.0 and design.margin < 1.0)
+        check_upper = not (upper == 1.0 and design.margin > -1.0)
         for e in range(ne + 1):
             for c in range(nc + 1):
                 p, _, exact_value = _decision_probability(
                     design, probabilities, errors, exact, refined, i, e, c
                 )
                 if exact_value is None:
-                    futile[e, c] = p < lower
-                    superior[e, c] = p >= upper
+                    futile[e, c] = check_lower and p < lower
+                    superior[e, c] = check_upper and p >= upper
                 else:
-                    futile[e, c] = exact_value < Fraction(str(lower))
-                    superior[e, c] = exact_value >= Fraction(str(upper))
+                    futile[e, c] = check_lower and exact_value < Fraction(str(lower))
+                    superior[e, c] = check_upper and exact_value >= Fraction(str(upper))
         result.append((futile, superior))
     return tuple(result)
 

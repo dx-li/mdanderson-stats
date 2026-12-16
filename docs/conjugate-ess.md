@@ -75,8 +75,42 @@ value. Tests compare all seven native-convention results against the unmodified
 R functions, verify conjugate information updates and time-unit behavior, and
 check broadcasting, fractional concentrations and extreme variance scales.
 
-**Catalog status is partial.** Unknown-mean variance models, plots and native
-reports remain pending. The native survival ESS
+## Saved studies, HTML/JSON reports, and 2D/3D sensitivity plots
+
+`mdanderson_stats.bayes_ess_study` wraps the implemented conjugate, exact
+regression (`linear_regression`, `logistic_regression`), and deterministic
+`survival` calculators in an immutable `BayesESSStudy` API with JSON and
+HTML report exports, plus prior-sensitivity surface evaluation and optional
+Matplotlib 2D/3D plots matching the app's `ESSplot1` and `ESSplot2` tabs:
+
+```python
+import numpy as np
+from mdanderson_stats.bayes_ess_study import (
+    BayesESSStudy,
+    evaluate_bayes_ess_surface,
+    plot_bayes_ess_surface_2d,
+    plot_bayes_ess_surface_3d,
+)
+
+study = BayesESSStudy(model="beta_binomial", parameters=(3.0, 7.0))
+result = study.run()
+surface = evaluate_bayes_ess_surface(
+    "beta_binomial",
+    np.linspace(1.0, 10.0, 10),
+    np.linspace(1.0, 10.0, 10),
+)
+html = result.to_html(surface=surface)
+ax2d = plot_bayes_ess_surface_2d(surface, kind="contour")  # optional plot extra
+ax3d = plot_bayes_ess_surface_3d(surface)  # optional plot extra
+```
+
+Prior-sensitivity surfaces cover `beta_binomial`, `gamma_exponential` (with
+explicit `convention="information"` or `"native"`), `gamma_poisson`,
+`linear_regression`, and `logistic_regression`. Unknown-mean normal variance
+models remain explicitly rejected pending upstream source resolution.
+
+**Catalog status is partial.** Unknown-mean variance models remain pending.
+The native survival ESS
 criterion now has a [deterministic expectation implementation](survival-ess.md).
 The [regression ESS functions](regression-ess.md) now include the app's original
 normal/logistic uniform-covariate simulation, cumulative information paths and

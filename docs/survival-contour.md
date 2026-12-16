@@ -38,7 +38,10 @@ ax = plot_survival_contour_2d(result)  # optional plot extra
 
 `plot_survival_contour_3d(result)` draws a surface. Its `surface` option selects
 `"survival"`, `"lower"` or `"upper"`. Both plotting functions return a Matplotlib
-axes object for labels and figure export. Numeric predictions need only the
+axes object for labels and figure export. Passing `draw_histogram=True` and
+`covariate_values=...` to `plot_survival_contour_2d` adds an aligned marginal
+covariate histogram panel above the covariate axis (matching native
+`drawHistogram=TRUE`). Numeric predictions need only the
 package's core dependencies. Arrays are read-only. The plot renderers interpolate
 between the supplied grid points; use the returned step predictions for exact
 survival values at a time.
@@ -147,6 +150,44 @@ an event at time zero. Probability and confidence-limit differences are below
 `1e8`, unit and row-order invariance, mixed string/integer labels, and the
 combined memory budget. The root numerical check peaked at 118.2 MiB; the
 three-group plot peaked at 157.3 MiB, with zero reported process swaps.
+
+## Unified multi-family study workflow
+
+`mdanderson_stats.survival_contour_study` provides a single immutable
+`SurvivalContourStudy` dispatcher with categorical encoding, native modal
+adjustment defaults, JSON/HTML reporting, and unified 2D plotting across ten
+implemented families (`cox`, `stratified_cox`, `fine_gray`, `aft`,
+`generalized_gamma`, `spline`, `rsf`, `interval_ph`, `stratified_interval_ph`,
+and `interval_competing_risk`):
+
+```python
+from mdanderson_stats.survival_contour_study import (
+    SurvivalContourStudy,
+    plot_survival_contour_study_2d,
+)
+
+study = SurvivalContourStudy(
+    family="cox",
+    covariates={
+        "age": [42, 51, 58, 63, 47, 70, 55, 61, 49, 66, 53, 59],
+        "arm": ["B", "B", "A", "B", "A", "B", "B", "A", "B", "B", "A", "B"],
+    },
+    continuous_covariate="age",
+    time=[1, 2, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9],
+    event=[1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1],
+    n_grid=20,
+)
+result = study.run()
+html_report = result.to_html()
+ax = plot_survival_contour_study_2d(result)  # draw_histogram=True by default
+```
+
+`encode_survival_covariates` matches `research/raw/survivalContour/R/*.R`:
+continuous columns default to their training means, while categorical columns
+use sorted reference-level dummy coding (`contr.treatment`) and default to
+their modal level (breaking ties in sorted level order). Right-censored
+interval upper bounds (`+inf`) are serialized as `"inf"` in study JSON so saved
+specifications remain strict RFC 8259 JSON.
 
 ## Coverage
 

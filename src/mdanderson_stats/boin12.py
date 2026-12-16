@@ -123,6 +123,33 @@ class BOIN12RDSTable:
     rds: FloatArray
 
 
+@dataclass(frozen=True)
+class BOIN12JointRDSTable:
+    """Explicit-policy joint-outcome ``(n01, n00, n11, n10)`` RDS enumeration.
+
+    Enumerates all multinomial four-cell compositions summing to each requested
+    sample size in BOIN12 outcome order: ``n01`` (noT/E), ``n00`` (noT/noE),
+    ``n11`` (T/E), and ``n10`` (T/noE). Supports both nonadditive and additive
+    utilities using exact joint quasi-Beta utility events and Beta(1,1) marginal
+    admissibility. Global average ranks are computed across all admissible
+    four-cell rows in the table (inadmissible rows receive ``NaN``). Native
+    nonadditive joint RDS formatting remains unverified; this is an explicit
+    Python enumeration policy.
+    """
+
+    patients: IntArray
+    n01: IntArray
+    n00: IntArray
+    n11: IntArray
+    n10: IntArray
+    toxicities: IntArray
+    efficacies: IntArray
+    utility_events: FloatArray
+    utility_probability: FloatArray
+    admissible: NDArray[np.bool_]
+    rds: FloatArray
+
+
 def _additive_utilities(utilities: FloatArray) -> bool:
     return abs(float(utilities[0] + utilities[3] - utilities[1] - utilities[2])) <= 1e-12
 
@@ -321,6 +348,107 @@ def rank_desirability(
         np.asarray(e, dtype=np.int64),
         _owned(allowed),
         _owned(rds),
+    )
+
+
+def _frozen_int_array(values: ArrayLike) -> IntArray:
+    result = np.array(values, dtype=np.int64, copy=True)
+    result.setflags(write=False)
+    return result
+
+
+def rank_desirability_joint(
+    sample_sizes: ArrayLike,
+    *,
+    toxicity_limit: float,
+    efficacy_limit: float,
+    utilities: ArrayLike = (100.0, 40.0, 60.0, 0.0),
+    toxicity_cutoff: float = 0.95,
+    efficacy_cutoff: float = 0.90,
+    prior_alpha: float = 1.0,
+    prior_beta: float = 1.0,
+    utility_benchmark: float | None = None,
+    max_rows: int = 100_000,
+) -> BOIN12JointRDSTable:
+    """Enumerate global RDS ranks over joint ``(n01, n00, n11, n10)`` outcomes.
+
+    Each sample size ``n`` contributes ``(n+1)(n+2)(n+3)/6`` four-cell
+    compositions ``n01 + n00 + n11 + n10 = n`` in BOIN12 outcome order
+    ``(noT/E, noT/noE, T/E, T/noE)``. Marginal toxicity and efficacy counts
+    ``t = n11 + n10`` and ``e = n01 + n11`` govern ``Beta(1,1)`` admissibility,
+    while exact joint counts determine quasi-Beta utility events for both
+    nonadditive and additive utility tables. Ties among admissible rows receive
+    average ranks; inadmissible rows receive ``NaN``.
+    """
+    if isinstance(max_rows, (bool, np.bool_)) or not isinstance(max_rows, (int, np.integer)):
+        raise ValueError("max_rows must be an integer in [1,100000]")
+    row_limit = int(max_rows)
+    if not 1 <= row_limit <= 100_000:
+        raise ValueError("max_rows must be an integer in [1,100000]")
+    sizes_float = _vector(sample_sizes, "sample_sizes")
+    if np.any(sizes_float > 1000):
+        raise ValueError("sample_sizes must not exceed 1000")
+    sizes = [int(size) for size in sizes_float]
+    if len(set(sizes)) != len(sizes):
+        raise ValueError("sample_sizes must not contain duplicate values")
+    utilities_array = _utilities(utilities)
+    total_rows = sum((size + 1) * (size + 2) * (size + 3) // 6 for size in sizes)
+    if total_rows > row_limit:
+        raise ValueError(f"joint RDS enumeration requires {total_rows} rows; limit is {row_limit}")
+
+    n_arr = np.empty(total_rows, dtype=np.int64)
+    n01_arr = np.empty(total_rows, dtype=np.int64)
+    n00_arr = np.empty(total_rows, dtype=np.int64)
+    n11_arr = np.empty(total_rows, dtype=np.int64)
+    n10_arr = np.empty(total_rows, dtype=np.int64)
+    cursor = 0
+    for size in sizes:
+        for c01 in range(size + 1):
+            rem1 = size - c01
+            for c00 in range(rem1 + 1):
+                rem2 = rem1 - c00
+                count_block = rem2 + 1
+                end = cursor + count_block
+                n_arr[cursor:end] = size
+                n01_arr[cursor:end] = c01
+                n00_arr[cursor:end] = c00
+                n11_arr[cursor:end] = np.arange(count_block, dtype=np.int64)
+                n10_arr[cursor:end] = rem2 - np.arange(count_block, dtype=np.int64)
+                cursor = end
+
+    t_arr = n11_arr + n10_arr
+    e_arr = n01_arr + n11_arr
+    result = posterior(
+        n_arr.astype(np.float64),
+        t_arr.astype(np.float64),
+        e_arr.astype(np.float64),
+        toxicity_limit=toxicity_limit,
+        efficacy_limit=efficacy_limit,
+        utilities=utilities_array,
+        efficacy_without_toxicity=n01_arr.astype(np.float64),
+        prior_alpha=prior_alpha,
+        prior_beta=prior_beta,
+        utility_benchmark=utility_benchmark,
+    )
+    allowed = admissibility(
+        result, toxicity_cutoff=toxicity_cutoff, efficacy_cutoff=efficacy_cutoff
+    )
+    rds = np.full(total_rows, np.nan, dtype=np.float64)
+    eligible = np.flatnonzero(allowed)
+    if eligible.size:
+        rds[eligible] = rankdata(result.utility_probability[eligible], method="average")
+    return BOIN12JointRDSTable(
+        patients=_frozen_int_array(n_arr),
+        n01=_frozen_int_array(n01_arr),
+        n00=_frozen_int_array(n00_arr),
+        n11=_frozen_int_array(n11_arr),
+        n10=_frozen_int_array(n10_arr),
+        toxicities=_frozen_int_array(t_arr),
+        efficacies=_frozen_int_array(e_arr),
+        utility_events=result.utility_events,
+        utility_probability=result.utility_probability,
+        admissible=_owned(allowed),
+        rds=_owned(rds),
     )
 
 

@@ -129,11 +129,23 @@ It supports different toxicity and efficacy monitoring schedules, but does not
 model pending outcomes or calendar-time accrual. Surviving arms continue to the
 original per-arm maximum; unused enrollment is not reallocated.
 
-The runner uses **unpooled arm-specific interim monitoring** and applies the
-design's final isotonic pooling to surviving arms only. All survivors have the
-same final sample size. Stopped arms are permanently excluded from selection and
-pooling. This is an explicit Python convention; the public sources do not establish
-the native app's treatment of stopped-arm data in subsequent pooling.
+The runner uses **unpooled arm-specific interim monitoring** and exposes an
+explicit caller-selectable `stopped_arm_pooling` option on
+`run_merit_trial`, `simulate_merit_interims`, and `merit_interim_sample_size`:
+
+- `"exclude"` (default, backwards-compatible): applies final isotonic pooling
+  to surviving arms only; all survivors have the same final sample size and
+  stopped arms are excluded from both selection and pooling.
+- `"weighted_pava"`: keeps stopped arms permanently ineligible for selection
+  and freezes their post-stop potential outcomes, but includes every arm's
+  observed rate weighted by its actual enrolled sample size in final weighted
+  PAVA scaled to `patients_per_arm` (computed with exact integer ceil/floor
+  rational arithmetic at integer decision boundaries).
+
+Both policies are explicit Python conventions validated by exhaustive
+small-trial enumeration; the public sources do not establish the native app's
+treatment of stopped-arm data in subsequent pooling, so native interim parity
+remains unresolved.
 
 ```python
 from mdanderson_stats import MERITDesign, MERITInterims, simulate_merit_interims
@@ -166,13 +178,25 @@ retain a trial axis, with one row for replay and one row per simulation replicat
 They include actual enrollment, event counts, separate stopping reasons,
 admissible sets, selection probabilities/Monte Carlo errors, and optional powers.
 
+## Protocol and scenario reports
+
+`mdanderson_stats.merit_report` builds captured-input protocol and scenario
+reports (`MERITProtocolReport`, `build_merit_report`, `load_merit_report`)
+wrapping `MERITDesign`, optional `MERITInterims` (rendered with its unpooled
+per-arm boundary table), optional `MERITSearch` or `MERITInterimSearch`
+calibration summaries (`summarize_merit_search`), and one or more
+`MERITReportScenario` operating-characteristic runs. Reports export strictly
+validated versioned JSON (`save_json`) and escaped self-contained HTML
+(`to_html`, `save_html`) documenting the chosen `stopped_arm_pooling` policy
+and unresolved native interim internals.
+
 ## Remaining coverage
 
-**Catalog status is partial.** Native stopped-arm pooling, fractional-look rounding,
-current app source/default and published-version parity, scenario files and reports
-remain pending. [Interim sample-size search](merit-interim-search.md) now calibrates
-maximum enrollment and final integer boundaries while retaining the explicit
-interim schedule, permanent arm stops and survivor-only pooling. It reports
-corner-specific error, powers, enrollment and Monte Carlo uncertainty. The
+**Catalog status is partial.** Native stopped-arm pooling parity,
+fractional-look rounding, and current app source/default and published-version
+parity remain pending. [Interim sample-size search](merit-interim-search.md)
+calibrates maximum enrollment and final integer boundaries while supporting
+both explicit `stopped_arm_pooling="exclude"` and `"weighted_pava"` policies,
+and `merit_report` provides saved JSON and HTML protocol/scenario reports. The
 implementation is based on the public v2 manuscript and app help, with the
 differences described above.

@@ -1,8 +1,17 @@
 # rBOP2 binary efficacy and toxicity
 
-Catalog 150 now supports supplied-cutoff binary monitoring, boundary tables,
-exact operating characteristics, and a caller-grid calibration method. The
-[source review](rbop2-binary-source.md) describes native rules and limits.
+Catalog 150 supports binary efficacy and toxicity two-arm BOP2 designs with
+both explicit cutoffs (`rbop2_binary_design`) and recovered parametric
+`(lambda, gamma)` cutoff rules (`rbop2_parametric_cutoffs`,
+`calibrate_rbop2_binary_parametric`), allocation-ratio look splitting
+(`rbop2_arm_looks`), compact stopping-boundary tables
+(`rbop2_compact_boundary_table`), paired-endpoint designs
+([`rbop2-paired.md`](rbop2-paired.md)), and captured-input JSON/HTML reports
+(`rbop2_binary_report`, `rbop2_paired_report`, `replay_rbop2_report`).
+The [source review](rbop2-binary-source.md) records the recovered official
+source archive, hashes, and resolved discrepancies.
+
+## Explicit-cutoff binary design
 
 ```python
 from mdanderson_stats import rbop2_binary_design
@@ -23,58 +32,66 @@ oc = design.operating_characteristics([0.3, 0.6], control_rate=0.3)
 print(oc.overall_positive, oc.expected_total_sample_size)
 ```
 
+## Automatic parametric `(lambda, gamma)` calibration and reporting
+
+```python
+from mdanderson_stats.rbop2_parametric import (
+    calibrate_rbop2_binary_parametric,
+    rbop2_arm_looks,
+    rbop2_beta_prior,
+    rbop2_compact_boundary_table,
+)
+
+looks = rbop2_arm_looks([20, 40, 60, 80], allocation_ratio=1.0)
+prior = rbop2_beta_prior(0.20, 0.20, experimental_ess=1.0, control_ess=1.0)
+cal = calibrate_rbop2_binary_parametric(
+    looks,
+    calibration_prior=prior,
+    endpoint="efficacy",
+    control_rate=0.20,
+    alternative_experimental_rate=0.40,
+    margin=-0.05,  # non-inferiority margin
+    alpha=0.10,
+    monitoring="superiority_and_futility",
+)
+assert cal.selected_design is not None
+compact_rows = rbop2_compact_boundary_table(
+    cal.selected_design, monitoring="superiority_and_futility"
+)
+```
+
+## Model, rules, and constraints
+
 For efficacy, the posterior probability is `P(p_experimental > p_control + margin)`.
 For toxicity, it is `P(p_experimental < p_control - margin)`. A positive margin
-requires improvement; negative margins support noninferiority-style comparisons.
-Each arm's events and non-events update its independent beta prior. Priors are
-explicit shape pairs; prior mean `p` and effective sample size `n0` convert to
-`[p*n0, (1-p)*n0]`.
+requires improvement; negative margins support non-inferiority testing. Each
+arm's events and non-events update its independent beta prior. `rbop2_beta_prior`
+converts prior means `p` and effective sample sizes `n0` to `[p*n0, (1-p)*n0]`.
+
+Parametric cutoffs follow Zhao et al. (2022) and `rBOP2 v1.1.1.0`:
+- Lower (futility/toxicity) cutoff: `P_L(n_l) = lam * (n_l / N) ** gamma`.
+- Upper (superiority) cutoff under `monitoring="superiority_and_futility"`:
+  `P_U(n_l) = 2 * Phi(Z_{(1 + lam) / 2} / sqrt(n_l / N)) - 1`, which equals
+  `lam` at the final look `n_L = N`.
+- Under `monitoring="futility"`, interim superiority stopping is disabled
+  (`P_U(n_l) = 1.0` for `l < L`, `P_U(N) = lam`).
 
 Futility/toxicity stopping uses a strict comparison below the lower cutoff.
-Superiority uses an inclusive comparison at or above the upper cutoff. At
-interim looks a probability between the cutoffs continues. The final cutoffs
-must coincide, making every final state positive or negative. A monitor call
-at an unscheduled pair of sample sizes returns `continue`; it does not invent
-a new interim analysis. Callers retain previous stopping decisions when
-processing an actual trial's observations.
+Superiority uses an inclusive comparison at or above the upper cutoff (for
+`margin > -1`, an upper cutoff of `1.0` never triggers because the continuous
+beta-difference probability is strictly below `1.0`). At interim looks a
+probability between the cutoffs continues. The final cutoffs must coincide,
+making every final state positive or negative. A monitor call at an unscheduled
+pair of sample sizes returns `continue`.
 
-Looks declare positive integer sizes for both arms, increasing strictly in
-each arm, with at most 200 patients per arm. This supports unequal planned
-allocation while avoiding implicit rounding. All endpoint observations at a
-look must be complete. Calendar accrual, delayed outcomes, and random variation
-in arm sizes are outside this conditional count model.
-
-Boundary tables list experimental/control event-count pairs causing each
-decision at each look. The exact operating-characteristic calculation
-propagates independent binomial increments and absorbs early decisions.
-It reports per-look stopping probabilities, final-only conclusions,
-overall conclusions including early stops, the probability of reaching the
-final analysis, and expected enrollment for each arm and overall. Experimental
-and control scenario rates broadcast. In the example above, overall positive
-probabilities are 0.3318 and 0.6132, and expected total sizes are 3.16 and 2.92.
-`sample_size_probability` gives stopping mass at each declared look, including
-the final look. The last entries of `stop_futility` and `stop_superiority`
-are the final-only negative and positive masses.
-
-`overall_positive` is the achieved type-I error when evaluated at an appropriate
-null scenario and power when evaluated at an alternative. Supplying cutoffs
-does not guarantee a nominal error rate or optimality. The native app separates
-calibration priors from informative analysis priors. The optional
-[finite-grid calibration method](rbop2-calibration.md) makes both priors
-explicit and evaluates their operating characteristics separately; it does
-not infer the native candidate cutoff grid.
+`rbop2_arm_looks(total_looks, allocation_ratio)` enforces the exact native
+Shiny validation rule (`server.R`): every cumulative look size `n` must divide
+into exact positive integers `n_control = n / (1 + r)` and
+`n_experimental = n - n_control` in `[1, 200]` with no implicit rounding.
+All endpoint observations at a look must be complete; calendar accrual, delayed
+outcomes, and random arm-size variation are outside this conditional count model.
 
 Numerical posterior calculations reuse stable beta-difference quadrature and
 report estimated absolute errors. Integer-shape, zero-margin comparisons near
-a cutoff can be resolved by exact rational beta integrals, preserving inclusive
-equality. An unresolved numerical comparison raises an error rather than
-changing the rule with a tolerance band. Error estimates are not rigorous
-floating-point bounds or relative-accuracy guarantees for arbitrarily rare tails.
-
-The implementation bounds posterior table states and operating-characteristic
-work, processes scenarios sequentially, and reuses decision tables. It does not
-allocate trial-by-patient simulation arrays. Returned arrays are read-only.
-The sum of posterior count states over looks is capped at 20,000; a separate
-5,000,000-operation matrix-work estimate includes every look and scenario.
-Multiple-efficacy and efficacy/toxicity joint rules, native cutoff-grid
-reproduction, allocation rounding, and integrated report export remain open.
+a cutoff are resolved by exact rational beta integrals. Returned arrays are
+read-only, and deterministic state/work budgets are enforced before evaluation.

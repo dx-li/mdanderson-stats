@@ -11,6 +11,13 @@
       "retrieved_date": "2026-09-10",
       "sha256": "87509b11d1072d5b4b9bcd70a252e4c758372a8d317219bbbcbbf05182781073",
       "bytes": 176808
+    },
+    {
+      "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=PMC9308506&retmode=xml",
+      "retrieved_date": "2026-12-16",
+      "sha256": "85ecf7a7c90bda830aaf6f33b97b7fa5a3b9aad596686df892d2d3fd42d76b2f",
+      "bytes": 181191,
+      "notes": "Full JATS XML with all 12 displayed equations and 27 MathML elements, recovering Section 3.4 Morita (2008) ESS and Beta(a0*, b0*) with a0* + b0* = 1e-4 reference prior."
     }
   ],
   "live_app": {
@@ -45,5 +52,23 @@
       18
     ]
   },
-  "scope": "Explicit prior-shape extension and inclusive stopping semantics; ESS-to-shape calibration and native protocol/export parity remain unverified."
+  "paper_table1_benchmarks": {
+    "null_rate": 0.2,
+    "alternative_mode": 0.4,
+    "reference_ess": 0.0001,
+    "rounding": "nearest_0.01",
+    "ess_5": {
+      "exact_k": 1.2357454021401195,
+      "k": 1.24,
+      "nu": 2.48,
+      "tau_reported": 0.0526
+    },
+    "ess_20": {
+      "exact_k": 2.0367730801831245,
+      "k": 2.04,
+      "nu": 4.08,
+      "tau_reported": 0.0445
+    }
+  },
+  "scope": "Verified Morita (2008) ESS-to-shape calibration from Zhou, Lin, & Lee (2021) Section 3.4 (PMC9308506), explicit-shape iMOM monitoring, audited one-sided final-decision reporting, and captured-input JSON/CSV/HTML protocol workflows; live Shiny app V2.0.1.0 k=1.25 rounding convention and native Word/Excel/PDF template byte parity remain unverified."
 }

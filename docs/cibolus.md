@@ -192,7 +192,30 @@ interpolation profiles and joint response/toxicity tables. Both simulation
 interfaces accept these tables independently of the model used for fitting.
 [Prior calibration](cibolus-calibration.md) accepts full joint elicitation tables,
 averages balanced pseudo-posterior log means and reports prior probability
-moments and beta ESS under caller-selected variances. Automatic variance
-selection, calendar and pending-outcome conduct, native input/report workflows
-and executable parity remain open. The article and original executable are not
+moments and beta ESS under caller-selected variances.
+
+## IA tPA presets, patient-by-patient conduct and saved reports
+
+`mdanderson_stats.cibolus_study` wraps the CiBolus design, fitting, decision,
+and simulation interfaces into reusable study specifications and reports:
+
+- `cibolus_iatpa_table1_spec()` returns the published IA tPA Table 1 and
+  Section 4.1 design (`c = [0.20, 0.30, 0.40, 0.50]`, `q = [0.10, 0.20]`,
+  eight 15-minute standardized endpoints, the 10×2 utility table, `N = 36`,
+  `cohort_size = 1`, `starting = (0, 0)`, limits `0.15`/`0.50`, cutoffs
+  `0.95`/`0.95`, and `cibolus_published_prior()`).
+- `cibolus_iatpa_table2a_elicitation()` returns the published Table 2a elicited
+  prior mean probability matrices, retaining the single printed failure-toxicity
+  value (`0.15` at `c = 0.50`) without extrapolating unprinted lower-dose values.
+- `cibolus_next_decision()` and `cibolus_conduct_sequence()` run sequential
+  patient-by-patient posterior updates and admissibility decisions mirroring
+  Table 4's workflow structure (`cibolus_iatpa_table4_first12_observations()`
+  exposes patients 1–12 from that published example).
+- `CiBolusStudySpec` and `CiBolusStudyReport` (built via
+  `build_cibolus_study_report`) provide versioned JSON round-trips
+  (`save_json`, `load_cibolus_study_spec`, `load_cibolus_study_report`) and
+  escaped self-contained HTML design/OC/conduct reports (`to_html`, `save_html`).
+
+Automatic variance selection, calendar and pending-outcome conduct, and native
+executable parity remain open. The article and original executable are not
 bundled.

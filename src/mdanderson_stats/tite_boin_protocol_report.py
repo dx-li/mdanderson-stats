@@ -17,7 +17,7 @@ from numpy.typing import ArrayLike
 
 from ._validation import FloatArray, finite, scalar
 from .boin import BOINDesign, _owned
-from .tite_boin_simulation import TITEBOINSimulation, simulate_tite_boin
+from .tite_boin_simulation import TITEBOINMTDSummary, TITEBOINSimulation, simulate_tite_boin
 from .tite_keyboard import toxicity_followup_weights
 from .toxicity_timing import toxicity_time_quantile
 
@@ -34,6 +34,7 @@ class TITEBOINScenario:
 
     name: str
     true_toxicity: ArrayLike
+    true_mtd: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +75,7 @@ class TITEBOINScenarioSummary:
     mean_duration: float
     mean_suspension_time: float
     stop_reason_probability: tuple[tuple[str, float], ...]
+    mtd_summary: TITEBOINMTDSummary | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +285,46 @@ class TITEBOINProtocolReport:
                         f"{number(float(patients))} / {number(float(toxicities))}",
                     )
                 )
+            if scenario.mtd_summary is not None:
+                mtd = scenario.mtd_summary
+
+                def opt_se(value: float | None) -> str:
+                    return "—" if value is None else number(value)
+
+                lines.extend(
+                    [
+                        table_row(
+                            f"Correct MTD selection (true MTD dose {mtd.true_mtd})",
+                            number(mtd.correct_selection_probability),
+                            opt_se(mtd.correct_selection_mcse),
+                        ),
+                        table_row(
+                            f"Mean patient fraction at true MTD (dose {mtd.true_mtd})",
+                            number(mtd.patient_fraction_at_mtd),
+                            opt_se(mtd.patient_fraction_at_mtd_mcse),
+                        ),
+                        table_row(
+                            f"Mean patient fraction above true MTD (dose {mtd.true_mtd})",
+                            number(mtd.patient_fraction_above_mtd),
+                            opt_se(mtd.patient_fraction_above_mtd_mcse),
+                        ),
+                        table_row(
+                            f"Mean patient fraction below true MTD (dose {mtd.true_mtd})",
+                            number(mtd.patient_fraction_below_mtd),
+                            opt_se(mtd.patient_fraction_below_mtd_mcse),
+                        ),
+                        table_row(
+                            f"Poor-allocation risk (<6 patients at true MTD dose {mtd.true_mtd})",
+                            number(mtd.poor_allocation_probability),
+                            opt_se(mtd.poor_allocation_mcse),
+                        ),
+                        table_row(
+                            f"Overdose risk (>half enrolled above true MTD dose {mtd.true_mtd})",
+                            number(mtd.overdose_probability),
+                            opt_se(mtd.overdose_mcse),
+                        ),
+                    ]
+                )
             lines.extend(
                 [
                     table_row(
@@ -302,8 +344,12 @@ class TITEBOINProtocolReport:
             [
                 (
                     "<p>Simulation summaries are newly computed from the recorded settings "
-                    "and seed. This Python summary is not the application's HTML/Word/PDF "
-                    "template or an assertion of native scheduler or random-number parity.</p>"
+                    "and seed. Optional MTD-relative selection, patient-fraction and "
+                    "poor-allocation/overdose risk rows use the caller-supplied one-based "
+                    "true MTD; paper-only regretful-trial evaluation timing under continuous "
+                    "accrual remains unverified and is intentionally omitted. This Python "
+                    "summary is not the application's HTML/Word/PDF template or an assertion "
+                    "of native scheduler or random-number parity.</p>"
                 ),
                 "</body></html>",
             ]
@@ -457,7 +503,7 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
     if maximum_patients > 200:
         raise ValueError("planned enrollment must not exceed 200 patients")
     # First inspect each scenario's bounded vector shape, then materialize and validate it.
-    scenario_inputs: list[tuple[str, object]] = []
+    scenario_inputs: list[tuple[str, object, int | None]] = []
     names: set[str] = set()
     total_patient_replicates = 0
     dose_count: int | None = None
@@ -475,6 +521,11 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
         if scenario.name in names:
             raise ValueError("scenario names must be unique")
         names.add(scenario.name)
+        true_mtd = (
+            None
+            if scenario.true_mtd is None
+            else _integer(scenario.true_mtd, f"scenario {scenario.name} true_mtd", 1, 100)
+        )
         value = scenario.true_toxicity
         if isinstance(value, np.ndarray):
             if (
@@ -497,8 +548,10 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
             dose_count = current_doses
         elif current_doses != dose_count:
             raise ValueError("all scenario vectors must have the same dose count")
+        if true_mtd is not None and true_mtd > current_doses:
+            raise ValueError(f"scenario {scenario.name} true_mtd exceeds its dose count")
         total_patient_replicates += trials * maximum_patients
-        scenario_inputs.append((scenario.name, value))
+        scenario_inputs.append((scenario.name, value, true_mtd))
     assert dose_count is not None
     start = _integer(request.start_dose, "start_dose", 1, dose_count)
     if trials * dose_count > _MAX_TRIAL_DOSE_CELLS:
@@ -542,13 +595,13 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
         _owned(np.full(3, 1 / 3)) if analysis_masses_defaulted else analysis_masses
     )
     probability_vectors = [
-        (name, _vector(value, f"scenario {name} true_toxicity", size=dose_count))
-        for name, value in scenario_inputs
+        (name, _vector(value, f"scenario {name} true_toxicity", size=dose_count), true_mtd)
+        for name, value, true_mtd in scenario_inputs
     ]
-    if any(np.any((values < 0) | (values > 1)) for _, values in probability_vectors):
+    if any(np.any((values < 0) | (values > 1)) for _, values, _ in probability_vectors):
         raise ValueError("true_toxicity probabilities must be in [0,1]")
     # Let the shared quantile validator check the complete timing calibration before RNG use.
-    for _, values in probability_vectors:
+    for _, values, _ in probability_vectors:
         toxicity_time_quantile(
             0.5, values, window, distribution=request.event_distribution, late_probability=late
         )
@@ -563,7 +616,9 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
         for child in child_sequences
     ]
     summaries: list[TITEBOINScenarioSummary] = []
-    for (name, values), scenario_seed in zip(probability_vectors, scenario_seeds, strict=True):
+    for (name, values, true_mtd), scenario_seed in zip(
+        probability_vectors, scenario_seeds, strict=True
+    ):
         simulation: TITEBOINSimulation = simulate_tite_boin(
             design,
             values,
@@ -581,6 +636,7 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
             minimum_complete_fraction=complete,
             minimum_pending_followup=minimum,
             rng=scenario_seed,
+            true_mtd=true_mtd,
         )
         statuses = Counter(simulation.stop_reason)
         summaries.append(
@@ -595,6 +651,7 @@ def run_tite_boin_protocol(request: TITEBOINProtocolRequest) -> TITEBOINProtocol
                 _mean(simulation.duration),
                 _mean(simulation.suspension_time),
                 tuple((reason, statuses[reason] / trials) for reason in sorted(statuses)),
+                simulation.mtd_summary,
             )
         )
         del simulation

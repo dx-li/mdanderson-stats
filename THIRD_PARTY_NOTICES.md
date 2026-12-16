@@ -1447,7 +1447,7 @@ compression/bypass/error references for the independent Python compression
 rule; original executables/libraries remain excluded. See
 `research/wfmm-native-compression-audit.md`.
 
-### ARAND native-profile continuation (October 12, 2026)
+## ARAND native-profile continuation (October 12, 2026)
 
 `arand_native.py`, `arand_native_trial.py`, `arand_native_study.py`, and
 `arand_native_xml.py` are newly
@@ -1478,8 +1478,7 @@ See `research/boin-desktop-source-recovery-2026-10-12.md` and
 `research/boin-desktop-workflow-checkpoint-2026-10-12.md` for exact source versions,
 execution substitutions, numerical qualifications and outstanding scope.
 
-
-### Current mTPI spreadsheet reference evidence
+## Current mTPI spreadsheet reference evidence
 
 `mtpi_desktop*.py` connects independently authored Python inputs, computations and
 reports for the current mTPI workflow. `tools/reference_mtpi_desktop.py` and its
@@ -1490,14 +1489,18 @@ manuscript, guide or report prose is redistributed. The legacy profile exposes
 recovered computational defects explicitly; numerical agreement is not clinical
 validation or new distribution permission. Existing mixed-license terms remain.
 
-Dose Schedule Finder2.2.0 desktop recovery uses externally supplied original
+## Dose Schedule Finder 2.2.0 desktop references
+
+Dose Schedule Finder 2.2.0 desktop recovery uses externally supplied original
 assets only for bounded reference execution. New Python integration and reference
 harnesses are independently authored; synthetic numeric/saved-study fixtures do
 not include the original DLL, executable, installer or guide. The original
 no-redistribution terms and all existing repository notices remain unchanged.
-See research/dose-schedule-desktop-recovery-2026-10-12.md for hashes and scope.
+See `research/dose-schedule-desktop-recovery-2026-10-12.md` for hashes and scope.
 
-UAROET1.8 reference recovery uses an externally supplied original executable and
+## UAROET 1.8 desktop references
+
+UAROET 1.8 reference recovery uses an externally supplied original executable and
 its guide. Independently authored bounded instruction probes produce synthetic
 numerical fixtures for marginal probabilities, patient likelihood, screening,
 randomization, cohort bookkeeping, parser spellings and ESS moment reduction.
@@ -1510,6 +1513,8 @@ authored. Synthetic count fixtures exercise externally supplied original code;
 no original example bundle or guide is included. Input repair notes identify
 explicit deviations from the original parser and missing example utility file.
 
+## WFMM 3.1 initialization references
+
 WFMM 3.1 initialization references additionally cover synthetic MOM equations,
 empirical-Bayes inputs/outputs, conditional likelihoods/bounds and proposal
 standard deviations. Authored Python implements the recovered equations and
@@ -1519,3 +1524,74 @@ reference tools and validation boundaries are documented in
 `research/wfmm-initialization-recovery-2026-10-12.md`. These observations establish
 bounded behavior compatibility, not clinical validation or additional license
 permissions.
+
+## EffTox 5.2.3 desktop references (`efftox_desktop`)
+
+The `efftox_desktop*.py` modules independently implement the six-coefficient
+binary EffTox 5.2.3 saved-study, calibration, patient conduct, simulation, and
+reporting workflows. External hash-pinned original EffTox 5.2.3 binaries and
+saved examples are used solely by local bounded reference harnesses to produce
+synthetic numerical verification fixtures (738 instruction cases, including 81
+posterior-integrand cases). No original executable, DLL, installer, saved study,
+or documentation is distributed, and existing mixed-license terms remain unchanged.
+See `research/efftox-current-scope-2026-10-12.md` and
+`research/efftox-current-workflow-contracts-2026-10-12.md`.
+
+## CRM Suite and BMA-CRM desktop references (`crm_desktop`)
+
+The `crm_desktop*.py` modules independently implement CRM Suite 1.0.0 and
+BMA-CRM 2.2.4 saved-study interchange, explicit-date patient conduct, cohort
+replay, simulation, and captured-input reports using independent Python
+integration and sampling. Externally supplied original installers and binaries
+are inspected and probed only locally for bounded control-rule reference
+verification; no original executable, library, installer, or embedded script is
+distributed. Existing upstream restrictions and repository notices remain
+unchanged. See `research/crm-guide-scope-2026-10-12.md` and
+`research/crm-desktop-conduct-2026-10-12.md`.
+
+## BLESS published-table provenance (`bless`)
+
+The `bless.py` module independently implements the four published malignant
+pleural effusion survival models on the exact seven-day grid transcribed from
+the 47-page supplement (PDF pages 15–19) of Molina et al., *Chest* (2021),
+DOI `10.1016/j.chest.2021.03.059`. Only factual numeric parameters audited in
+`research/bless-published-parameters-audit.json` are encoded; neither the
+original article nor its supplement PDF is redistributed, and no upstream terms
+are altered. See `research/bless-published-recovery-2026-10-12.md`.
+
+## ComPAS published-hierarchy provenance (`compas`)
+
+The `compas.py` module independently implements the five-model hierarchical
+Bayesian borrowing core described in the PNOC022 v3.0 trial protocol (January
+26, 2023, pp. 83–95; originally Tang, Shen, and Yuan, DOI `10.1002/sim.8026`).
+Factual specification parameters are recorded in
+`research/compas-pnoc022-specification-2026-10-12.json`. Neither the protocol
+PDF nor any proprietary application asset is redistributed, and no license grant
+is implied beyond the repository's existing notices. See
+`research/compas-published-core-2026-10-12.md`.
+
+## rBOP2 Figshare supplement provenance (`rbop2`)
+
+The `rbop2*.py` modules independently implement the two-arm Bayesian Optimal
+Phase II (`rBOP2`) binary and paired-endpoint designs from Zhao, Yang, Lee,
+Wang, and Yuan (2022), *Statistics in Biopharmaceutical Research* 14:423–432
+(DOI `10.1080/19466315.2022.2050290`). Source verification consulted the
+official Taylor & Francis Figshare supplementary archive
+(DOI `10.6084/m9.figshare.19329384`, containing `SupplementaryMaterials.pdf` and
+`rBOP2_v1.1.1.0.zip`) stored locally under the gitignored `research/raw/`
+directory. No original R, C++, R Markdown, or PDF files from the archive are
+redistributed; independent base-R references (`tools/reference_rbop2_recovered.R`)
+validate the Python implementation. See `docs/rbop2-binary-source.md`.
+
+## PMC NCBI E-utilities full-text JATS XML provenance
+
+Mathematical equations and section-level methodological checks for BMA-CRM
+skeleton calibration (`PMC5026535`, Pan & Yuan 2017, DOI `10.1002/sim.6941`),
+BFMonitor Morita ESS calibration (`PMC9308506`, Zhou, Lin, & Lee 2021, DOI
+`10.1002/pst.2139`), U-BOIN delayed-efficacy and immune-admissibility modeling
+(`PMC7927960`, Zhou, Lee, & Yuan 2019), and TITE-BOIN12 (`PMC9199061`, Zhou et
+al. 2022) were verified against full-text JATS XML articles retrieved locally via
+NCBI E-utilities. No article XML, figures, or copyrighted prose is redistributed;
+all Python implementations are independently authored from the published
+mathematical specifications, and existing repository license notices remain
+unchanged.

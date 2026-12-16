@@ -54,7 +54,13 @@ does not convert numeric values.
 
 The report shows selection probabilities and their Monte Carlo standard errors,
 mean enrollment and toxicity counts by dose, mean duration and suspension time,
-and stop-reason frequencies. It does not contain patient-level outcomes or
+and stop-reason frequencies. When a `TITEBOINScenario` includes an optional
+one-based `true_mtd`, the report also records `mtd_summary` (`TITEBOINMTDSummary`)
+with correct-MTD selection probability, mean per-trial patient fractions at,
+above and below the true MTD, poor-allocation risk (`<6` patients at the true MTD),
+and overdose risk (`>50%` of enrolled patients above the true MTD), all with trial-level
+MCSEs when `trials > 1`. Paper-only continuous-accrual regretful-trial timing
+remains unverified and is omitted. It does not contain patient-level outcomes or
 choose a trial MTD from actual patient data. Final MTD selection remains a
 separate complete-outcome operation through `BOINDesign.select_mtd`.
 

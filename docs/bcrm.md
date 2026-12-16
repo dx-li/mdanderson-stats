@@ -140,6 +140,47 @@ allocation = bcrm_extreme_allocation_probability(0.2, [0.1, 0.2, 0.3])
 assert allocation[0] > 0.2 > allocation[2]
 ```
 
+## Single-outcome cohort simulation and study reports
+
+`mdanderson_stats.bcrm_simulation` composes `BCRMCurve`, deterministic
+quadrature posterior updates, and `bcrm_decision` into reproducible
+single-outcome cohort trials (`simulate_bcrm_trial`), multi-trial operating
+characteristics (`simulate_bcrm`), and saved JSON/HTML study reports
+(`build_bcrm_study_report`, `load_bcrm_study_report`).
+
+`BCRMDesign` captures the curve, target, cohort size, stopping limits,
+selection rule, slope prior bounds, and an explicit `estimate_rule`
+(`"posterior_mean"` or `"plugin_mean_slope"`) because the native guide does not
+resolve which estimate `bCRMmodel.exe` passes to its allocator. Preset helpers
+`bcrm_goodman_design()` and `bcrm_goodman_scenarios()` expose the six-dose
+Goodman (1995) toxicity-only design and Curves 1–6 from Section 4.1 (Table 4-1)
+of the bundled bCRM Simulation Test Results (`bCRMTestResultsv1r3m0.pdf`).
+
+```python
+from mdanderson_stats.bcrm_simulation import (
+    bcrm_goodman_design,
+    bcrm_goodman_scenarios,
+    build_bcrm_study_report,
+    simulate_bcrm_trial,
+)
+
+design = bcrm_goodman_design(estimate_rule="posterior_mean")
+scenarios = bcrm_goodman_scenarios()
+trial = simulate_bcrm_trial(design, scenarios[0].true_probabilities, seed=42)
+report = build_bcrm_study_report(design, scenarios[:2], trials=200, seed=42)
+report.save_json("bcrm_study.json")
+report.save_html("bcrm_study.html")
+```
+
+Within a simulation run, intermediate posterior expectations use a composite
+16×16 Gauss-Legendre rule paired with an embedded 8-node check, falling back to
+adaptive `fit_bcrm` whenever the difference exceeds `1e-10`; the final trial
+summary always attaches the full `fit_bcrm` posterior. All returned arrays are
+read-only, and identical integer seeds replay bit-for-bit identically. Saved
+study reports explicitly record that bivariate `Psi` association modeling,
+two-stage MTD/MED transitions, extreme-dose futility stopping, and post-trial
+four-parameter logistic fitting remain undocumented `bCRMmodel.exe` internals.
+
 ## Coverage and evidence
 
 The original 1.1.3 archive was retrieved and inspected without running its

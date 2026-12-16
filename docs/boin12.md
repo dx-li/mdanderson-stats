@@ -52,9 +52,16 @@ All returned probabilities use the interval `[0,1]`, including
 
 Desirability tables rank all admissible outcomes across the requested sample
 sizes together. Exact ties receive average ranks, so ranks may be fractional.
-Inadmissible rows have NaN ranks. Enumeration is limited to 100,000 rows and
-currently supports additive utilities; posterior calculations and simulation
-also support nonadditive utilities with joint counts.
+Inadmissible rows have NaN ranks. `rank_desirability` is limited to 100,000 rows
+and requires additive utilities (marginal `(n, t, e)` enumeration). For
+nonadditive utilities (or explicit four-cell tables), use `rank_desirability_joint`
+(`BOIN12JointRDSTable`), which enumerates all `(n+1)(n+2)(n+3)/6` multinomial
+compositions `(n01, n00, n11, n10)` per sample size (up to `max_rows <= 100,000`),
+evaluates exact joint quasi-Beta utility probabilities and `Beta(1,1)` marginal
+admissibility, and ranks all admissible four-cell rows globally with average ties.
+For additive utilities, `rank_desirability_joint` matches `rank_desirability`
+pointwise on `utility_events`, `utility_probability` and `admissible`, while its
+ranks count four-cell simplex compositions rather than marginal `(t, e)` pairs.
 
 ## Efficacy–toxicity tradeoff
 
@@ -149,7 +156,8 @@ joint scenarios, seed and compact simulation summaries in portable HTML.
 The current application's 3+3 run-in remains outstanding. The cached run-in
 help leaves its interaction with utility selection after 1/3 DLTs unclear. Multilevel
 endpoints are labeled under development in the inspected app, rather than an
-established implemented native feature. Nonadditive joint-outcome desirability
-tables would extend the current additive enumerator; native support for that
-table is not established by the inspected comparator.
+established implemented native feature. Explicit-policy nonadditive joint-outcome
+`(n01, n00, n11, n10)` desirability tables are now provided via
+`rank_desirability_joint`; native app formatting for nonadditive RDS tables
+remains unverified.
 Late-onset outcomes belong to the separately cataloged TITE-BOIN12 design.

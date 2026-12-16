@@ -117,8 +117,8 @@ pending-outcome look-ahead and time-specific record replay.
 [Trial simulation](crm-simulation.md) provides cohort scheduling and operating
 characteristics. [Saved studies and reports](crm-desktop.md) and
 [explicit-date patient conduct](crm-desktop-conduct.md) complete their guide workflows;
-see the [scope crosswalk](../research/crm-guide-scope-2026-10-12.md). Online entry 133 now has partial coverage
-through [model selection](crm-model-selection.md); automatic skeleton calibration
-and hidden native conventions remain open. No Windows executable parity or
-random-seed parity is claimed.
+see the [scope crosswalk](../research/crm-guide-scope-2026-10-12.md). Online entry 133 now has coverage for [model selection](crm-model-selection.md)
+and [skeleton calibration and JASA one-level conduct](bmacrm-calibration.md);
+unverified hidden online defaults and native output/random-seed parity remain open.
+No Windows executable parity or random-seed parity is claimed.
 Original programs and manuals are not bundled. See [source provenance](bmacrm-sources.json).

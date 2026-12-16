@@ -1,28 +1,47 @@
 """Portable calendar jobs and reports; deliberately short demo fits, not design validation."""
 
-from dataclasses import replace
-from pathlib import Path
-
 from mdanderson_stats import (
     UAROETDesktopScenario,
+    UAROETDesktopStudy,
     merge_uaroet_desktop_batches,
     read_uaroet_desktop_batch,
-    read_uaroet_desktop_study,
     simulate_uaroet_desktop,
 )
 
-# Run from the checkout, or copy this example beside uaroet-python-study.json.
-fixture = Path(__file__).with_name("uaroet-python-study.json")
-if not fixture.exists():
-    fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/uaroet-python-study.json"
-study = read_uaroet_desktop_study(fixture.read_text())
-p = dict(study.trial_parameters)
-p.update(NumPatients=1, CohortSize_First=1, NumTimesToShrinkUtilityCutoff=1)
-study = replace(
-    study,
-    patients=(),
-    trial_parameters=p,
-    simulation_parameters={"NumChains": 2, "BurnInSamples": 0},
+study = UAROETDesktopStudy(
+    dose_count=2,
+    efficacy_levels=2,
+    toxicity_levels=2,
+    prior_mean=[0.0, 0.3, -1.0, 0.3],
+    prior_sd=[0.7, 0.4, 0.7, 0.4],
+    utility=[[30.0, 0.0], [100.0, 50.0]],
+    trial_parameters={
+        "NumPatients": 1.0,
+        "CohortSize_First": 1.0,
+        "CohortSize_NewDose": 1.0,
+        "CohortSize_OldDose": 1.0,
+        "DoseStart": 1.0,
+        "LowestUnacceptableToxLevel": 1.0,
+        "MaxProbTox": 0.2,
+        "UpperAcceptablePiToxCutoff": 0.8,
+        "LowestAcceptableEffLevel": 1.0,
+        "MinProbEff": 0.2,
+        "UpperAcceptablePiEffCutoff": 1.0,
+        "MinProbUtilityIsHighest": 0.1,
+        "MinUtilityGoodSet": 50.0,
+        "UseHybridGreedyArandAssignment": 1.0,
+        "NumPatientSurplusBeforeRandomize": 1.0,
+        "RandomizeByMeanUtility": 1.0,
+        "InitialUtilityCutoffToRandomize": 100.0,
+        "FinalUtilityCutoffToRandomize": 0.0,
+        "NumTimesToShrinkUtilityCutoff": 1.0,
+        "MinDaysToEfficacy": 1.0,
+        "MaxDaysToEfficacy": 42.0,
+        "MinDaysToToxicity": 1.0,
+        "MaxDaysToToxicity": 42.0,
+        "MeanDaysBetweenArrivals": 45.0,
+    },
+    simulation_parameters={"NumChains": 2.0, "BurnInSamples": 0.0},
 )
 scenario = UAROETDesktopScenario(1, [[0.7, 0.3], [0.5, 0.5]], [[0.9, 0.1], [0.7, 0.3]], 0.2)
 options = dict(repetitions=1, seed=12, target=0.99, maximum_rhat=1000, chunk_draws=32, max_draws=32)

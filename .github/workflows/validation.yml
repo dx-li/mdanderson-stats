@@ -23,11 +23,30 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: '3.12'
-      - run: uv sync --locked --group dev --extra plot
+      - run: uv sync --locked --group dev --extra plot --extra image
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
+      - run: uv run python tools/check_repo_consistency.py
       - run: uv build
+      - name: Verify wheel artifact contents
+        run: |
+          uv run python -c "
+          import glob, zipfile
+          wheels = glob.glob('dist/*.whl')
+          assert len(wheels) == 1, wheels
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+          for required in (
+              'mdanderson_stats/__init__.py',
+              'mdanderson_stats/catalog.json',
+              'mdanderson_stats/LICENSE.md',
+              'mdanderson_stats/THIRD_PARTY_NOTICES.md',
+          ):
+              assert required in names, f'Missing {required} from wheel'
+          assert any(n.startswith('mdanderson_stats/notices/') and n.endswith('.txt') for n in names), 'Missing notices/*.txt from wheel'
+          print(f'Verified wheel {wheels[0]} ({len(names)} files)')
+          "
 
   test:
     needs: quality
@@ -42,5 +61,5 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked --group dev --extra plot
-      - run: uv run --extra plot pytest
+      - run: uv sync --locked --group dev --extra plot --extra image
+      - run: uv run --extra plot --extra image pytest -W error

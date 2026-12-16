@@ -141,7 +141,11 @@ class Rbop2BinaryDesign:
             self.endpoint, self.prior, e, c, ne, nc, self.margin, self.absolute_tolerance
         )
         lower, upper = float(self.lower_cutoffs[i]), float(self.upper_cutoffs[i])
-        near = error > 0 and (abs(p - lower) <= error or abs(p - upper) <= error)
+        check_lower = not (lower == 0.0 and self.margin < 1.0)
+        check_upper = not (upper == 1.0 and self.margin > -1.0)
+        near = error > 0 and (
+            (check_lower and abs(p - lower) <= error) or (check_upper and abs(p - upper) <= error)
+        )
         if near and self.margin == 0:
             shapes = (*self.prior[0] + (e, ne - e), *self.prior[1] + (c, nc - c))
             if all(float(x).is_integer() and x <= 1000 for x in shapes):
@@ -151,8 +155,8 @@ class Rbop2BinaryDesign:
                 return (
                     float(exact),
                     0.0,
-                    exact < Fraction(str(lower)),
-                    exact >= Fraction(str(upper)),
+                    check_lower and exact < Fraction(str(lower)),
+                    check_upper and exact >= Fraction(str(upper)),
                 )
         if near:
             tighter = max(1e-12, self.absolute_tolerance / 10)
@@ -160,10 +164,13 @@ class Rbop2BinaryDesign:
                 p, error = _probability(
                     self.endpoint, self.prior, e, c, ne, nc, self.margin, tighter
                 )
-                near = error > 0 and (abs(p - lower) <= error or abs(p - upper) <= error)
+                near = error > 0 and (
+                    (check_lower and abs(p - lower) <= error)
+                    or (check_upper and abs(p - upper) <= error)
+                )
             if near:
                 raise ArithmeticError("posterior probability is too close to cutoff to resolve")
-        return p, error, p < lower, p >= upper
+        return p, error, (check_lower and p < lower), (check_upper and p >= upper)
 
     def monitor(
         self, experimental_events: int, control_events: int, sample_size: ArrayLike

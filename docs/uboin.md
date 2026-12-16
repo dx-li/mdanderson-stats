@@ -112,12 +112,35 @@ escalation stays at the current dose, and an eliminated current dose moves to an
 available lower dose. These edge policies are documented Python choices.
 
 The controller accepts at most 100 doses and 1,000 total observations.
-The [multiple-imputation workflow](uboin-multiple-imputation.md) evaluates caller-supplied
+The [multiple-imputation workflow](uboin-multiple-imputation.md) evaluates
 posterior-predictive efficacy probabilities, averages complete-data posterior
-functionals, and applies stage-II conduct. Fitting the delayed-efficacy/immune
-prediction model and native reports remain unimplemented. The application's
-categorical controls also carry under-development labels; native categorical
-output parity is not claimed.
+functionals, and applies stage-II conduct. From the recovered full text of
+Zhou, Lee and Yuan (2019, `PMC7927960` §2.5), `mdanderson_stats.uboin_imputation`
+now also implements:
+
+- `fit_uboin_delayed_efficacy_model` (Eqs. 12–13): fits the scaled logistic
+  regression model `logit(pi_E / lambda) = beta0 + beta1 * z_I` with `Y_I`
+  standardized to mean 0 and sample SD 0.5 (`standardize=True`) under the paper's
+  independent priors `lambda ~ Unif(0, 1)`, `beta0 ~ N(0, 1.25^2)`, and
+  `beta1 ~ Gamma(shape=1, rate=1.2)` using multi-chain adaptive-warmup
+  Metropolis-Hastings (explicit Python MCMC with `summarize_chains` diagnostics,
+  not the paper's ARMS code) and produces thinned predictive probability matrices
+  ready for `uboin_stage2_multiple_imputation`.
+- `uboin_immune_admissibility` (Eqs. 16–17): evaluates exact closed-form
+  Student-`t` posterior probabilities `Pr(mu_{I,j} < lower_mean | D)` under
+  `Y_I | d=j ~ N(mu_{I,j}, sigma_j^2)` and Jeffreys prior `sigma_j^-2` (doses
+  with `n_j < 2` have an improper posterior and report `NaN` without triggering
+  elimination).
+- `tools/reference_uboin_delayed_efficacy.R` validates Eqs. (16–17) to float64
+  precision against base-R `pt()` and validates Eqs. (12–13) posterior means and
+  predictive probabilities against deterministic 3D numerical quadrature.
+
+Saved captured-input JSON and HTML protocol + Appendix utility-table reports are
+available via `mdanderson_stats.uboin_report` (`UBOINReportScenario`,
+`UBOINReport`, `uboin_report`), wrapping `UBOINDesign`, Stage-I BOIN and
+`Beta(1, 1)` overdose boundaries, the Appendix utility table, and `simulate_uboin`.
+The application's native Shiny report templates, RNG streams, and categorical
+controls marked under development remain unverified and outside parity claims.
 
 The independent base-R script `tools/reference_uboin.R` checks binary, 3×3 and
 prior-only 2×3 cases, including utility variance from Dirichlet cross moments.
